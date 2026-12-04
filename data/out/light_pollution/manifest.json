@@ -4,14 +4,14 @@
   "source_url": "https://ladsweb.modaps.eosdis.nasa.gov/",
   "license": "CC0 1.0",
   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "retrieval_utc": "2026-11-17T21:48:04.549266Z",
+  "retrieval_utc": "2026-12-04T15:57:59.302519Z",
   "publication_date": "2025-12-01",
-  "checksum": "c0818a25542bfa003e4a2839549067a7d2b5f3f69715d787efd64e06706f1a7f",
+  "checksum": "efdaeda948417e6896bef37594ee8579fa19843803005d0380e4b547e85fd3bb",
   "artifacts": [
     {
       "path": "light-pollution.pmtiles",
-      "sha256": "1cda7597a384218a747f289ae26f1e28eaf908a58f0fae6d326fcdc0fcb1a835",
-      "bytes": 3167943
+      "sha256": "5e051ffd685c01a62ab8930d56fc77aa454f29c93a04a342de68df5f585770fe",
+      "bytes": 3167955
     },
     {
       "path": "legend.json",
