@@ -52,7 +52,10 @@ detected sources that match a Yale Bright Star Catalog star within 3 px, minus
 isolated matches, outline the open sky; below that outline, each column's
 skyline is the first brightness edge clearly above the sky's own noise, refined
 to the edge's peak. Each skyline pixel goes through the WCS to RA/Dec and then
-to altitude/azimuth at the capture time and place. If more than 2% of the
+to altitude/azimuth at the capture time and place. No skyline is measured
+when the plate solution's median residual exceeds 3 px, or when the open sky
+spans less than 60% of the frame width (stars glimpsed past a window frame or
+trees, where the edge search would trace the obstruction). If more than 2% of the
 matched stars would be below the horizon at that time and place, the time
 zone or coordinates are wrong and no profile is written.
 

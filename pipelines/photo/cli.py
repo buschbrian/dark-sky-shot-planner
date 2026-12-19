@@ -21,7 +21,12 @@ from pipelines.photo import catalogs
 from pipelines.photo.capture import Capture, from_exif, parse_when, solar_system
 from pipelines.photo.render import draw, write_outputs
 from pipelines.photo.sky import confirmed_stars, place, sky_region
-from pipelines.photo.skyline import detect_skyline, fraction_below_horizon, horizon_profile
+from pipelines.photo.skyline import (
+    detect_skyline,
+    fraction_below_horizon,
+    horizon_profile,
+    skyline_problems,
+)
 from pipelines.photo.solve import SolveError, solve
 
 REPO = Path(__file__).parents[2]
@@ -44,6 +49,13 @@ MAX_BELOW_HORIZON = 0.02
 @click.option("--fov-low", type=float, default=10, show_default=True, help="Degrees wide.")
 @click.option("--fov-high", type=float, default=130, show_default=True, help="Degrees wide.")
 @click.option("--cpu-limit", type=int, default=120, show_default=True, help="Solver seconds.")
+@click.option(
+    "--max-fit-error",
+    type=float,
+    default=3.0,
+    show_default=True,
+    help="Largest median solve residual (px) trusted for a skyline.",
+)
 @click.option("--site-id", help="Add the measured skyline to config/horizon-profiles/.")
 @click.option("--site-name", help="Display name for --site-id.")
 @click.option("--match-radius", type=float, default=250, show_default=True, help="Meters.")
@@ -59,6 +71,7 @@ def main(
     fov_low: float,
     fov_high: float,
     cpu_limit: int,
+    max_fit_error: float,
     site_id: str | None,
     site_name: str | None,
     match_radius: float,
@@ -87,7 +100,8 @@ def main(
     objects = catalogs.named_stars(max_mag) + catalogs.messier_objects() + solar_system(capture)
     placed = place(objects, solution, region)
     image = Image.open(photo)
-    skyline = detect_skyline(image, region)
+    problems = skyline_problems(solution.median_residual_px, region, solution.width, max_fit_error)
+    skyline = [] if problems else detect_skyline(image, region)
 
     labeled = out_dir / f"{photo.stem}.labeled.jpg"
     draw(image, placed, skyline).save(labeled, quality=92)
@@ -97,8 +111,22 @@ def main(
         f"  {labeled}\n  {labels_path}\n  {geojson_path}"
     )
 
+    if problems:
+        message = "skyline not measured: " + "; ".join(problems)
+        if site_id:
+            raise click.ClickException(message)
+        click.echo(f"  {message}")
+        return
     if not (capture.when and capture.located):
-        click.echo("  skyline not measured: no capture time and place (EXIF or --time/--lat/--lon)")
+        if capture.when is None and exif.local_time_only:
+            reason = (
+                f"EXIF time {exif.local_time_only} has no UTC offset; pass --time "
+                f"{exif.local_time_only} plus the offset in force there, e.g. -07:00 (MST) "
+                "or -06:00 (MDT)"
+            )
+        else:
+            reason = "no capture time and place (EXIF or --time/--lat/--lon)"
+        click.echo(f"  skyline not measured: {reason}")
         return
     below = fraction_below_horizon(
         confirmed_stars(solution, star_positions), solution.wcs, capture.time(), capture.location()

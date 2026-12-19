@@ -24,6 +24,7 @@ SEARCH_BELOW = 0.25
 NOISE_BAND = 0.15  # of image height, sampled above the search band
 EDGE_SIGMA = 4.0
 SMOOTH_COLUMNS = 9
+MIN_SKY_WIDTH = 0.6  # of image width
 
 
 def detect_skyline(image: Image.Image, region: Polygon) -> list[tuple[float, float]]:
@@ -67,6 +68,30 @@ def detect_skyline(image: Image.Image, region: Polygon) -> list[tuple[float, flo
         if np.isfinite(window).any():
             smoothed[col] = np.nanmedian(window)
     return [((c + 0.5) / scale, y / scale) for c, y in enumerate(smoothed) if np.isfinite(y)]
+
+
+def skyline_problems(
+    median_residual_px: float, region: Polygon, width: int, max_fit_error_px: float
+) -> list[str]:
+    """Reasons a frame can't give a trustworthy skyline; empty when it can.
+
+    A loose plate solution misplaces every skyline point, and a sky region that
+    spans only part of the frame (stars seen past a window frame, trees or a
+    tent) leaves the edge search tracing whatever bounds that patch.
+    """
+    problems = []
+    if median_residual_px > max_fit_error_px:
+        problems.append(
+            f"plate solution is loose (median fit error {median_residual_px:.1f} px, "
+            f"limit {max_fit_error_px:g})"
+        )
+    minx, _, maxx, _ = region.bounds
+    if maxx - minx < MIN_SKY_WIDTH * width:
+        problems.append(
+            f"open sky spans only {(maxx - minx) / width:.0%} of the frame width "
+            f"(need {MIN_SKY_WIDTH:.0%})"
+        )
+    return problems
 
 
 def fraction_below_horizon(

@@ -24,6 +24,8 @@ class Capture:
     latitude: float | None
     longitude: float | None
     elevation_m: float = 0.0
+    # EXIF capture time when the file has no OffsetTimeOriginal to anchor it
+    local_time_only: str | None = None
 
     @property
     def located(self) -> bool:
@@ -61,9 +63,13 @@ def from_exif(photo: Path) -> Capture:
         return Capture(None, None, None)
     tags = json.loads(proc.stdout)[0]
     when = None
-    if "DateTimeOriginal" in tags and "OffsetTimeOriginal" in tags:
+    local_only = None
+    if "DateTimeOriginal" in tags:
         stamp = str(tags["DateTimeOriginal"]).replace(":", "-", 2).replace(" ", "T")
-        when = parse_when(stamp + str(tags["OffsetTimeOriginal"]))
+        if "OffsetTimeOriginal" in tags:
+            when = parse_when(stamp + str(tags["OffsetTimeOriginal"]))
+        else:
+            local_only = stamp
     lat = tags.get("GPSLatitude")
     lon = tags.get("GPSLongitude")
     return Capture(
@@ -71,6 +77,7 @@ def from_exif(photo: Path) -> Capture:
         float(lat) if lat is not None else None,
         float(lon) if lon is not None else None,
         float(tags.get("GPSAltitude") or 0.0),
+        local_only,
     )
 
 

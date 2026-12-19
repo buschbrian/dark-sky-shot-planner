@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -16,10 +18,15 @@ from PIL import Image
 from shapely.geometry import Point, box
 
 from pipelines.horizons.profiles import HorizonSite, add_site, load_profile
-from pipelines.photo.capture import Capture, parse_when, solar_system
+from pipelines.photo.capture import Capture, from_exif, parse_when, solar_system
 from pipelines.photo.catalogs import messier_objects, named_stars, title
 from pipelines.photo.sky import place, sky_region, to_pixels
-from pipelines.photo.skyline import detect_skyline, fraction_below_horizon, horizon_profile
+from pipelines.photo.skyline import (
+    detect_skyline,
+    fraction_below_horizon,
+    horizon_profile,
+    skyline_problems,
+)
 from pipelines.photo.solve import Solution
 
 WIDTH, HEIGHT = 1600, 1000
@@ -57,6 +64,26 @@ def test_parse_when_requires_offset() -> None:
     assert parse_when("2026-04-12T03:00-07:00").utcoffset() == dt.timedelta(hours=-7)
     with pytest.raises(ValueError, match="no UTC offset"):
         parse_when("2026-04-12T03:00")
+
+
+@pytest.mark.skipif(shutil.which("exiftool") is None, reason="exiftool not installed")
+def test_from_exif_keeps_a_time_without_offset_aside(tmp_path: Path) -> None:
+    photo = tmp_path / "p.jpg"
+    Image.new("L", (8, 8)).save(photo)
+    tags = ["-DateTimeOriginal=2026:12:11 21:55:47", "-GPSLatitude=37.5", "-GPSLongitude=112"]
+    subprocess.run(
+        ["exiftool", "-q", "-overwrite_original", *tags, "-GPSLongitudeRef=W", str(photo)],
+        check=True,
+    )
+    capture = from_exif(photo)
+    assert capture.when is None
+    assert capture.local_time_only == "2026-12-11T21:55:47"
+    assert capture.longitude == pytest.approx(-112)
+    subprocess.run(
+        ["exiftool", "-q", "-overwrite_original", "-OffsetTimeOriginal=-07:00", str(photo)],
+        check=True,
+    )
+    assert from_exif(photo).when == parse_when("2026-12-11T21:55:47-07:00")
 
 
 def test_solar_system_is_geocentric_not_barycentric() -> None:
@@ -153,6 +180,15 @@ def test_detect_skyline_finds_a_dark_ridge_below_the_stars() -> None:
     errors = [abs(y - ridge[min(int(x), WIDTH - 1)]) for x, y in skyline]
     assert np.median(errors) < 4
     assert max(errors) < 15
+
+
+def test_skyline_problems_gate_loose_solves_and_narrow_sky() -> None:
+    wide = box(0, 0, WIDTH, 600)
+    assert skyline_problems(0.7, wide, WIDTH, 3.0) == []
+    (loose,) = skyline_problems(10.6, wide, WIDTH, 3.0)
+    assert "median fit error 10.6 px" in loose
+    (narrow,) = skyline_problems(0.7, box(400, 0, 900, 600), WIDTH, 3.0)
+    assert "31% of the frame width" in narrow
 
 
 def test_add_site_writes_profile_and_refuses_duplicates(tmp_path: Path) -> None:
