@@ -54,7 +54,7 @@ boots into an empty page:
 scripts/build-data.sh
 ```
 
-That runs the four pipeline commands below — keeping any real
+That runs the five pipeline commands below — keeping any real
 artifact already committed under `data/out/` and using the offline fixtures
 for the rest — and writes `data/out/data-status.json` so the UI can label
 fixture layers. The individual commands, if you need just one:
@@ -64,6 +64,7 @@ uv run python -m pipelines.shared.cli --out data/out
 uv run python -m pipelines.light_pollution.cli build --grid tests/fixtures/radiance-grid.json --publication-date 2024-12-01 --out data/out/light_pollution
 uv run python -m pipelines.padus.cli --input tests/fixtures/padus-sample.geojson --publication-date 2024-06-01 --out data/out/padus
 uv run python -m pipelines.darksky_places.cli build --csv config/darksky-places.csv --out data/out/darksky_places
+uv run python -m pipelines.horizons.cli --sites config/horizon-profiles/sites.json --out data/out/horizons
 ```
 
 The first command is not optional. `config.json` carries the AOI, freshness
@@ -95,6 +96,31 @@ uv run python -m pipelines.light_pollution.cli build --grid /tmp/stage/lp/staged
 as `data-refresh.yml` does. Getting the token:
 [`docs/credentials-setup.md`](docs/credentials-setup.md). CI never runs these
 paths — it is fixture-based by design.
+
+## Night photos: labels and measured skylines
+
+`pipelines/photo/` plate-solves a night photo on your machine, labels the
+named stars, Messier objects and planets in it, and measures the terrain
+skyline as a horizon profile. Nothing is uploaded. It is a local tool, not
+part of CI or the data refresh.
+
+```bash
+brew install astrometry-net exiftool     # solve-field; exiftool reads capture time and GPS
+uv sync --extra photo
+scripts/fetch-astrometry-index.sh        # ~44 MB into data/astrometry-index/ (gitignored)
+uv run python -m pipelines.photo.cli PHOTO
+```
+
+Outputs go to `data/photo/` (gitignored): a labeled JPEG, `.labels.json`,
+a `.footprint.geojson` of the sky region in RA/Dec, and, when the capture
+time and place are known, `.horizon.csv`. EXIF supplies them; otherwise pass
+`--time 2026-12-12T21:30-07:00 --lat … --lon …` (the UTC offset is
+required). Add `--site-id ID --site-name NAME` to write the profile into
+`config/horizon-profiles/` for the app. The CLI refuses when the time or
+place contradicts the stars in the frame.
+
+Use the camera original or a full-size export that keeps EXIF: web-sized,
+heavily processed Milky Way exports often fail to solve.
 
 ## Ground rules
 

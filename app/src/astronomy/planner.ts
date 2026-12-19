@@ -9,6 +9,8 @@
 
 import * as Astronomy from "astronomy-engine";
 
+import type { HorizonFn } from "./horizon";
+
 export const GC_RA_HOURS = 17.7611222; // Sgr A*: 17h 45m 40.04s
 export const GC_DEC_DEG = -29.0078056; // −29° 00′ 28.1″
 
@@ -20,6 +22,8 @@ export interface NightInput {
   longitude: number;
   /** Any instant during the local evening whose night we plan (UTC). */
   eveningUtc: Date;
+  /** Measured terrain horizon at this spot; omitted means a flat horizon. */
+  horizon?: HorizonFn;
 }
 
 export interface Interval {
@@ -37,6 +41,18 @@ export interface GcVisibility {
   maxAltitudeAt: Date | null;
   /** True when the GC actually climbs above the horizon in the dark window. */
   risesDuringDarkness: boolean;
+  /** Present only when a measured terrain horizon was supplied. */
+  terrain: TerrainVisibility | null;
+}
+
+export interface TerrainVisibility {
+  /** Greatest height (deg) of the GC above the terrain in moon-free darkness. */
+  maxClearanceDeg: number;
+  maxClearanceAt: Date;
+  /** First moon-free sample with the GC above the terrain; null if it never clears. */
+  clearsAt: Date | null;
+  /** True when the GC is already above the terrain as moon-free darkness begins. */
+  clearAtStart: boolean;
 }
 
 export interface NightReport {
@@ -174,14 +190,27 @@ export function gcVisibility(
   latitude: number,
   longitude: number,
   moonFree: MoonFreeWindow[],
+  horizon?: HorizonFn,
 ): GcVisibility {
+  const obs = observer(latitude, longitude);
   let best: { alt: number; at: Date } | null = null;
+  let clearest: { clearance: number; at: Date } | null = null;
+  let clearsAt: Date | null = null;
+  let firstSample = true;
+  let clearAtStart = false;
   for (const win of moonFree) {
     const stepMs = GC_SAMPLE_MINUTES * 60_000;
     for (let t = win.start.getTime(); ; t += stepMs) {
       const when = new Date(Math.min(t, win.end.getTime()));
-      const alt = gcAltitude(latitude, longitude, when);
+      const { altitude: alt, azimuth } = Astronomy.Horizon(when, obs, GC_RA_HOURS, GC_DEC_DEG);
       if (!best || alt > best.alt) best = { alt, at: when };
+      if (horizon) {
+        const clearance = alt - horizon(azimuth);
+        if (!clearest || clearance > clearest.clearance) clearest = { clearance, at: when };
+        if (clearance > 0 && !clearsAt) clearsAt = when;
+        if (firstSample) clearAtStart = clearance > 0;
+      }
+      firstSample = false;
       if (t >= win.end.getTime()) break;
     }
   }
@@ -189,6 +218,14 @@ export function gcVisibility(
     maxAltitudeDeg: best ? Math.round(best.alt * 10) / 10 : null,
     maxAltitudeAt: best?.at ?? null,
     risesDuringDarkness: best !== null && best.alt > 0,
+    terrain: clearest
+      ? {
+          maxClearanceDeg: Math.round(clearest.clearance * 10) / 10,
+          maxClearanceAt: clearest.at,
+          clearsAt,
+          clearAtStart,
+        }
+      : null,
   };
 }
 
@@ -231,6 +268,6 @@ export function planNight(input: NightInput): NightReport {
     moonrise: findMoonEvent(input.latitude, input.longitude, darkness, +1),
     moonFreeWindows: moonFree,
     moonFreeMinutes,
-    gc: gcVisibility(input.latitude, input.longitude, moonFree),
+    gc: gcVisibility(input.latitude, input.longitude, moonFree, input.horizon),
   };
 }

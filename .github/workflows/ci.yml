@@ -57,6 +57,8 @@ jobs:
             --out data/out/padus
           uv run python -m pipelines.darksky_places.cli build \
             --csv config/darksky-places.csv --out data/out/darksky_places
+          uv run python -m pipelines.horizons.cli \
+            --sites config/horizon-profiles/sites.json --out data/out/horizons
       - name: Build site
         run: npx vite build
       - name: Upload dist
@@ -95,6 +97,8 @@ jobs:
             --out data/out/padus
           uv run python -m pipelines.darksky_places.cli build \
             --csv config/darksky-places.csv --out data/out/darksky_places
+          uv run python -m pipelines.horizons.cli \
+            --sites config/horizon-profiles/sites.json --out data/out/horizons
 
       - name: Playwright + axe (WCAG 2.1 AA)
         run: npx playwright test

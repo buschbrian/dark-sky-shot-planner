@@ -36,15 +36,23 @@ export async function fetchCloudForecast(
   return { hourly, attribution: "Open-Meteo (ECMWF/GFS blend), fetched just now" };
 }
 
-/** Average cloud cover during a UTC interval, null when data is out of range. */
+const HALF_HOUR_MS = 30 * 60_000;
+
+/**
+ * Average cloud cover over one or more UTC windows (the moon-free windows),
+ * null when the forecast does not cover them. Each hourly value stands for
+ * the half hour either side of it, so a window shorter than an hour still
+ * gets its nearest hour; an hour inside two windows counts once.
+ */
 export function averageCloudCover(
   forecast: CloudForecast,
-  startUtc: Date,
-  endUtc: Date,
+  windows: readonly { start: Date; end: Date }[],
 ): number | null {
   const inRange = forecast.hourly.filter((h) => {
     const t = new Date(`${h.timeUtc}Z`).getTime();
-    return t >= startUtc.getTime() && t <= endUtc.getTime();
+    return windows.some(
+      (w) => t >= w.start.getTime() - HALF_HOUR_MS && t < w.end.getTime() + HALF_HOUR_MS,
+    );
   });
   if (!inRange.length) return null;
   return Math.round(inRange.reduce((a, h) => a + h.cloudCover, 0) / inRange.length);

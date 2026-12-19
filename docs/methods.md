@@ -35,6 +35,27 @@ severely. The threshold is configurable because it is a judgment, not physics.
 If the GC never climbs above the horizon during darkness (roughly November–
 February at Mountain West latitudes), the app says so plainly.
 
+## Terrain horizon (measured sites only)
+
+Everywhere else the horizon is flat (0°). Within a site's `match_radius_m` of
+a profile in `config/horizon-profiles/`, each 5-minute GC sample is compared
+with the terrain at its azimuth, linearly interpolated between whole degrees.
+The answer reports when the GC first clears the terrain, or that it is
+already clear at the start of darkness, or that it stays behind the terrain;
+plus the most it gets above it. Altitudes are geometric (no refraction) on
+both sides. Azimuths a profile leaves blank count as flat, and the answer
+says how many degrees were actually measured.
+
+Profiles come from a DEM skyline analysis or from a plate-solved night photo
+(`pipelines/photo/`). For a photo: astrometry.net solves the frame locally;
+detected sources that match a Yale Bright Star Catalog star within 3 px, minus
+isolated matches, outline the open sky; below that outline, each column's
+skyline is the first brightness edge clearly above the sky's own noise, refined
+to the edge's peak. Each skyline pixel goes through the WCS to RA/Dec and then
+to altitude/azimuth at the capture time and place. If more than 2% of the
+matched stars would be below the horizon at that time and place, the time
+zone or coordinates are wrong and no profile is written.
+
 ## Moon illumination
 
 `Illumination(Moon)` phase fraction at the midpoint of the moon-free peak
@@ -60,8 +81,10 @@ agency; the UI links to them rather than asserting anything.
 ## Cloud forecast
 
 Open-Meteo hourly total cloud cover for the point, averaged over the
-moon-free window(s). Fetched live in your browser with no key; carries its
-own attribution and model-run freshness in the provenance panel.
+moon-free window(s). Each hourly value stands for the half hour either side
+of its timestamp, so a window shorter than an hour still gets its nearest
+hour. Fetched live in your browser with no key; carries its own attribution
+and model-run freshness in the provenance panel.
 
 ## Freshness
 

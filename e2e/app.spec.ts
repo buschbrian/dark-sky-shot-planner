@@ -33,6 +33,18 @@ test.describe("text-first flows", () => {
     await expect(page.locator("#answer")).toContainText(/Galactic Center/);
   });
 
+  test("a measured site times the Galactic Center against its terrain", async ({ page }) => {
+    await page.goto("/#lat=38.37403&lon=-109.96542&date=2027-04-10");
+    const answer = page.locator("#answer");
+    await expect(answer).toContainText(/Terrain horizon/);
+    await expect(answer).toContainText(/Clears the terrain at/);
+    await expect(answer).toContainText(/measured skyline for Candlestick Camp/);
+    // 2 km away is outside the site's radius: flat horizon, no terrain row.
+    await page.goto("/#lat=38.39200&lon=-109.96542&date=2027-04-10");
+    await expect(answer).toContainText(/Galactic Center/);
+    await expect(answer).not.toContainText(/Terrain horizon/);
+  });
+
   test("sky events answer 'what else is happening' for this spot and date", async ({ page }) => {
     await page.goto("/#lat=40.687&lon=-111.824&date=2026-09-22");
     const events = page.locator("#sky-events");

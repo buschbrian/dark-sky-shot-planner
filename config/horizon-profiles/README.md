@@ -1,9 +1,19 @@
 # Terrain horizon profiles
 
 Measured skyline profiles for specific observing sites: for each azimuth, how
-many degrees above horizontal the terrain rises. The app's astronomy currently
-assumes a flat horizon, so **nothing here is wired into the build yet.** These
-files are the input a terrain-aware darkness window would need.
+many degrees above horizontal the terrain rises. `sites.json` lists each site
+(location, `match_radius_m`, `method`, `measured_on`); `pipelines/horizons/`
+validates the profiles and publishes them to `data/out/horizons/index.json`.
+When a clicked point falls within a site's radius, the app times the Galactic
+Center against that terrain instead of a flat horizon (ADR-0013,
+`docs/methods.md`).
+
+To add a site from a DEM, write its CSV here and add an entry to `sites.json`.
+To add one from a night photo with capture time and GPS:
+
+```bash
+uv run python -m pipelines.photo.cli PHOTO --site-id my-spot --site-name "My Spot"
+```
 
 ## Why this is not in `darksky-places.csv`
 
@@ -21,7 +31,10 @@ One file per site. Two columns, 360 rows, one per whole degree:
 | `azimuth_deg` | geographic azimuth, 0 = true north, increasing clockwise, 0–359 |
 | `horizon_alt_deg` | terrain altitude above horizontal at that azimuth, degrees |
 
-Azimuth 360 is omitted; consumers wrap to 0.
+Azimuth 360 is omitted; consumers wrap to 0. A blank altitude means "not
+measured" (a photo sees only part of the horizon); the app treats it as flat
+and says how much of the horizon was measured. Altitudes must be within
+−10° to 60°.
 
 ## Sites
 

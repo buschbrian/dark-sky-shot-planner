@@ -45,6 +45,8 @@ jobs:
         run: |
           uv run python -m pipelines.darksky_places.cli build \
             --csv config/darksky-places.csv --out data/out/darksky_places
+          uv run python -m pipelines.horizons.cli \
+            --sites config/horizon-profiles/sites.json --out data/out/horizons
 
       - name: Publish client config (offline)
         run: uv run python -m pipelines.shared.cli --out data/out

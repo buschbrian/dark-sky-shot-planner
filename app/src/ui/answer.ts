@@ -3,7 +3,8 @@
  * is presented as more authoritative than it is.
  */
 
-import type { NightReport } from "../astronomy/planner";
+import type { HorizonSite } from "../astronomy/horizon";
+import type { NightReport, TerrainVisibility } from "../astronomy/planner";
 
 export interface AnswerContext {
   report: NightReport;
@@ -14,6 +15,8 @@ export interface AnswerContext {
   landManager: { label: string; agencyUrl: string | null } | null;
   cloudPct: number | null;
   cloudAttribution: string | null;
+  /** The measured horizon the report was computed against, if one covers this spot. */
+  horizonSite: HorizonSite | null;
 }
 
 const timeFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
@@ -86,6 +89,10 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
     ]);
   }
 
+  if (ctx.horizonSite && report.gc.risesDuringDarkness && report.gc.terrain) {
+    rows.push(["Terrain horizon", terrainText(report.gc.terrain, ctx.horizonSite)]);
+  }
+
   if (ctx.cloudPct !== null) {
     rows.push(["Cloud cover forecast", `${ctx.cloudPct}% average over the moon-free window`]);
   }
@@ -118,6 +125,23 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
     note.textContent = `Split into ${report.moonFreeWindows.length} windows by the moon rising/setting.`;
     el.append(note);
   }
+}
+
+export function terrainText(terrain: TerrainVisibility, site: HorizonSite): string {
+  const source = `measured skyline for ${site.name} (${site.method}, ${site.measured_on}${
+    site.measured_azimuths < 360
+      ? `; ${site.measured_azimuths}° of azimuth measured, the rest assumed flat`
+      : ""
+  })`;
+  if (!terrain.clearsAt) {
+    return `Stays behind the terrain all through moon-free darkness — ${source}.`;
+  }
+  const clears = terrain.clearAtStart
+    ? "Already above the terrain when moon-free darkness begins"
+    : `Clears the terrain at ${localTime(terrain.clearsAt)}`;
+  return `${clears}; at most ${terrain.maxClearanceDeg}° above it, at ${localTime(
+    terrain.maxClearanceAt,
+  )} — ${source}.`;
 }
 
 export function renderAnswerError(el: HTMLElement, message: string): void {

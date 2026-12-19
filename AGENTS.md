@@ -17,8 +17,8 @@ will serve live conditions (ADR-0010). Live status: `README.md`.
 | Python pipelines (`pipelines/`) | `CONTRIBUTING.md`, `pipelines/shared/` |
 | Client (`app/src/`) | ADR-0001, `app/src/config.ts` |
 | Astronomy math (`app/src/astronomy/`) | ADR-0002, brief §5 |
-| Tiles / pipeline output | ADR-0003, ADR-0005, `pipelines/shared/manifest.py` |
-| Land-manager taxonomy | ADR-0004 |
+| Tiles, pipeline output, land-manager taxonomy | ADR-0003/0004/0005, `pipelines/shared/manifest.py` |
+| Terrain horizons, night-photo pipeline | ADR-0013, `config/horizon-profiles/`, `pipelines/photo/` |
 | Freshness / provenance labels | ADR-0006, `app/src/freshness.ts` |
 | Sky events (computed or curated) | ADR-0008, `config/sky-events.json` |
 | Deploy / Pages / data-refresh | ADR-0007, `.github/workflows/`, `scripts/build-data.sh` |
