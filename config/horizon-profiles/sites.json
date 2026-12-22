@@ -1,0 +1,14 @@
+{
+  "sites": [
+    {
+      "id": "candlestick-camp",
+      "name": "Candlestick Camp, White Rim Road",
+      "file": "candlestick-camp.csv",
+      "latitude": 38.374031,
+      "longitude": -109.965416,
+      "match_radius_m": 250,
+      "method": "ArcGIS Pro 3D Analyst Skyline, USGS 3DEP 10 m DEM",
+      "measured_on": "2026-09-04"
+    }
+  ]
+}

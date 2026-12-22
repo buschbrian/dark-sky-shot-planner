@@ -1,5 +1,6 @@
 import "../style.css";
 
+import { horizonFn, siteFor, type HorizonIndexJson } from "./astronomy/horizon";
 import { planNight, type NightReport } from "./astronomy/planner";
 import {
   fetchCloudForecast,
@@ -26,6 +27,8 @@ interface AppData {
   manifests: Record<string, ManifestJson>;
   /** null when data-status.json is absent (a build that predates it). */
   dataStatus: DataStatusJson | null;
+  /** null when horizons/index.json is absent: every spot keeps a flat horizon. */
+  horizons: HorizonIndexJson | null;
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -62,6 +65,8 @@ const skyEventsCache = new Map<string, SkyEventsResult>();
 let skyEventsShownKey: string | null = null;
 /** Bumped on every request so a superseded deferred sweep never paints. */
 let skyEventsRequest = 0;
+/** Bumped on every answer so a superseded cloud forecast never lands in a newer answer. */
+let answerRequest = 0;
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   try {
@@ -77,11 +82,12 @@ async function loadData(): Promise<AppData> {
   // Every artifact is optional at load time. The astronomy — the headline
   // number — is computed in the browser and must keep working even when the
   // published data layers are missing, stale, or half-deployed.
-  // The five small artifacts are independent, so fetch them in parallel.
+  // The six small artifacts are independent, so fetch them in parallel.
   const manifestDirs = ["light_pollution", "padus", "darksky_places"] as const;
-  const [config, dataStatus, manifestList] = await Promise.all([
+  const [config, dataStatus, horizons, manifestList] = await Promise.all([
     fetchJson<AppConfigJson>(dataUrl("config.json")),
     fetchJson<DataStatusJson>(dataUrl("data-status.json")),
+    fetchJson<HorizonIndexJson>(dataUrl("horizons/index.json")),
     Promise.all(
       manifestDirs.map((dir) => fetchJson<ManifestJson>(dataUrl(`${dir}/manifest.json`))),
     ),
@@ -104,6 +110,7 @@ async function loadData(): Promise<AppData> {
     lpYear: config?.radiance_mapping.source_year ?? null,
     manifests,
     dataStatus,
+    horizons,
   };
 }
 
@@ -150,6 +157,7 @@ function eveningUtcFor(isoDate: string): Date {
 }
 
 async function computeAndRender(): Promise<void> {
+  const request = ++answerRequest;
   const state = currentState();
   updateUrlState(state);
   syncLayers(state.layers);
@@ -168,12 +176,14 @@ async function computeAndRender(): Promise<void> {
   }
   const dateIso = state.date ?? new Date().toISOString().slice(0, 10);
 
+  const horizonSite = siteFor(appData?.horizons ?? null, state.lat, state.lon);
   let report: NightReport;
   try {
     report = planNight({
       latitude: state.lat,
       longitude: state.lon,
       eveningUtc: eveningUtcFor(dateIso),
+      ...(horizonSite ? { horizon: horizonFn(horizonSite) } : {}),
     });
   } catch (err) {
     renderAnswerError(answerEl, `Could not compute night plan: ${String(err)}`);
@@ -204,6 +214,7 @@ async function computeAndRender(): Promise<void> {
     landManager,
     cloudPct: null,
     cloudAttribution: null,
+    horizonSite,
   });
 
   // A location is set: the land-manager lookup needs the map, so load it now
@@ -213,7 +224,7 @@ async function computeAndRender(): Promise<void> {
   $("location-status").textContent = `Planning ${state.lat.toFixed(4)}, ${state.lon.toFixed(4)} on ${dateIso}.`;
 
   // Weather is fetched on demand and updates the answer when it arrives.
-  void fetchWeatherAndUpdate(state.lat, state.lon, report);
+  void fetchWeatherAndUpdate(state.lat, state.lon, report, request);
 
   // The ±30-day sweep is 0.1–0.4 s of ephemeris; it is deferred until the
   // answer above has painted, so the number the user came for never waits.
@@ -278,24 +289,27 @@ async function fetchWeatherAndUpdate(
   lat: number,
   lon: number,
   report: NightReport,
+  request: number,
 ): Promise<void> {
+  if (!report.moonFreeWindows.length) return;
   let forecast: CloudForecast;
   try {
     forecast = await fetchCloudForecast(lat, lon);
   } catch {
+    if (request !== answerRequest) return;
     const status = $("location-status");
     status.textContent += " Cloud forecast unavailable right now.";
     return;
   }
-  if (!report.darkness) return;
-  const pct = averageCloudCover(forecast, report.darkness.start, report.darkness.end);
+  // A newer location or date has been answered since this fetch began.
+  if (request !== answerRequest) return;
+  const pct = averageCloudCover(forecast, report.moonFreeWindows);
   if (pct === null) return;
   const dd = document.createElement("dd");
-  dd.textContent = `${pct}% average over the moon-free window`;
+  dd.textContent = `${pct}% average over the moon-free window — ${forecast.attribution}`;
   const dt = document.createElement("dt");
   dt.textContent = "Cloud cover forecast";
   document.querySelector(".answer-grid")?.append(dt, dd);
-  void forecast;
 }
 
 function lookupLandManager(

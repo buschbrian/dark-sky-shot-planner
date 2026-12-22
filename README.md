@@ -10,7 +10,8 @@ answered text-first:
   sun-below-−18° window with the moon-down window. The number nobody else
   surfaces well.
 - Galactic Center peak altitude and time, with an honest "out of season"
-  answer in winter.
+  answer in winter — and, at sites with a measured skyline, when it actually
+  clears the terrain.
 - Land manager from USGS PAD-US — who manages it, never "you may camp here."
 - Cloud-cover forecast over the moon-free window (Open-Meteo, keyless).
 - **Sky events within 30 days** of the chosen night, for the chosen spot: moon
@@ -113,7 +114,8 @@ order: [`docs/ios/PLAN.md`](docs/ios/PLAN.md). Why: ADR-0009 and ADR-0010.
   and what needs none.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — local pipelines, extending the AOI.
 - [`config/horizon-profiles/`](config/horizon-profiles/README.md) — measured
-  terrain horizons for specific sites; not wired into the app yet.
+  terrain horizons for specific sites; the Galactic Center answer uses them
+  when you click within a site's radius (ADR-0013).
 - [`autonomous-build-brief.md`](autonomous-build-brief.md) — the original
   scope contract.
 

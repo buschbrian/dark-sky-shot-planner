@@ -26,6 +26,14 @@ fetch = [
     "requests>=2.31",
 ]
 
+photo = [
+    # Night-photo pipeline (pipelines/photo): local tool, also needs solve-field.
+    "astropy>=6.1",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "shapely>=2.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
@@ -33,6 +41,11 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.10",
     "vt2geojson>=0.2.1",
+    # The photo pipeline's tests run offline in CI against committed fixtures.
+    "astropy>=6.1",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "shapely>=2.0",
 ]
 
 [build-system]
@@ -71,6 +84,9 @@ module = [
     "mercantile.*",
     "numpy",
     "numpy.*",
+    # Night-photo pipeline; astropy ships without type information.
+    "astropy",
+    "astropy.*",
 ]
 follow_imports = "skip"
 ignore_missing_imports = true

@@ -62,18 +62,36 @@ describe("averageCloudCover", () => {
     ],
   };
 
+  const win = (start: string, end: string) => ({ start: new Date(start), end: new Date(end) });
+
   it("averages only hours inside the window", () => {
-    const avg = averageCloudCover(
-      forecast,
-      new Date("2026-08-22T02:30:00Z"),
-      new Date("2026-08-22T05:30:00Z"),
-    );
+    const avg = averageCloudCover(forecast, [win("2026-08-22T02:40:00Z", "2026-08-22T05:20:00Z")]);
     expect(avg).toBe(30);
+  });
+
+  it("averages over every moon-free window and skips the moonlit gap between them", () => {
+    const split: CloudForecast = {
+      attribution: "test",
+      hourly: [
+        { timeUtc: "2026-08-22T03:00:00", cloudCover: 0 },
+        { timeUtc: "2026-08-22T04:00:00", cloudCover: 100 }, // moon up: not part of the answer
+        { timeUtc: "2026-08-22T05:00:00", cloudCover: 20 },
+      ],
+    };
+    const avg = averageCloudCover(split, [
+      win("2026-08-22T02:50:00Z", "2026-08-22T03:20:00Z"),
+      win("2026-08-22T04:45:00Z", "2026-08-22T05:10:00Z"),
+    ]);
+    expect(avg).toBe(10);
+  });
+
+  it("gives a window shorter than an hour its nearest hour", () => {
+    expect(averageCloudCover(forecast, [win("2026-08-22T03:50:00Z", "2026-08-22T04:10:00Z")])).toBe(30);
   });
 
   it("returns null when data does not cover the window", () => {
     expect(
-      averageCloudCover(forecast, new Date("2027-01-01T00:00:00Z"), new Date("2027-01-01T02:00:00Z")),
+      averageCloudCover(forecast, [win("2027-01-01T00:00:00Z", "2027-01-01T02:00:00Z")]),
     ).toBeNull();
   });
 });

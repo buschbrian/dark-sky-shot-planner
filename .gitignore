@@ -15,6 +15,9 @@ __pycache__/
 
 # Pipeline outputs (artifacts are published by CI, not committed)
 data/out/
+# Night-photo pipeline: downloaded astrometry.net index files and local results
+data/astrometry-index/
+data/photo/
 
 # Secrets — none should ever exist here, but fail closed anyway.
 .env

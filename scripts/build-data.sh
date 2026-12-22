@@ -9,8 +9,9 @@
 #              whenever no real artifact is committed. Synthetic coverage of
 #              a tiny box; fine for boot and tests, meaningless in the field.
 #
-# config.json and the dark-sky places layer are always rebuilt: both derive
-# from files in this repository and need no network or credential.
+# config.json, the dark-sky places layer and the horizon profiles are always
+# rebuilt: all derive from files in this repository and need no network or
+# credential.
 #
 # The result is recorded in data/out/data-status.json so the client can
 # label fixture layers instead of presenting them as real coverage.
@@ -27,6 +28,8 @@ is_committed() { git ls-files --error-unmatch "$1" >/dev/null 2>&1; }
 uv run python -m pipelines.shared.cli --out "$out"
 uv run python -m pipelines.darksky_places.cli build \
   --csv config/darksky-places.csv --out "$out/darksky_places"
+uv run python -m pipelines.horizons.cli \
+  --sites config/horizon-profiles/sites.json --out "$out/horizons"
 
 if is_committed "$out/light_pollution/manifest.json"; then
   light_pollution=real
