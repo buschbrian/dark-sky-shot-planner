@@ -15,6 +15,15 @@ from pipelines.padus.taxonomy import normalize_manager
         ("Utah Division of Wildlife Resources", "state"),
         ("Navajo Nation", "tribal"),
         ("The Nature Conservancy", "unknown"),
+        ("Teton Regional Land Trust", "unknown"),
+        ("Preservation Trust", "unknown"),
+        ("Wind River Reservation", "tribal"),
+        ("BLM", "federal_blm"),
+        ("SLB", "state"),
+        ("TRIB", "tribal"),
+        ("CITY", "local"),
+        ("NGO", "private"),
+        ("JNT", "unknown"),
     ],
 )
 def test_normalize_manager(mang_name: str, expected: str) -> None:

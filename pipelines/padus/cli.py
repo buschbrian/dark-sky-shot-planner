@@ -1,10 +1,8 @@
 """CLI: build the land-ownership vector layer from PAD-US.
 
-- ``build``: offline. Reads staged GeoJSON (already clipped to the AOI),
-  normalizes manager taxonomy, emits vector PMTiles + taxonomy file + manifest.
-  Golden tests use this path.
-- ``fetch-and-build``: online; downloads and clips PAD-US via geopandas.
-  Never used by CI.
+- ``--input``: offline. Reads staged GeoJSON, normalizes the manager taxonomy,
+  emits vector PMTiles + taxonomy file + manifest. Golden tests use this path.
+- ``--fetch``: online. Reads the USGS PAD-US service first. Never used by CI.
 """
 
 from __future__ import annotations
@@ -17,6 +15,7 @@ from typing import Any
 import click
 from pmtiles.tile import TileType
 
+from pipelines.padus.fetch import fetch_padus
 from pipelines.padus.taxonomy import normalize_manager, validate_taxonomy_keys
 from pipelines.shared.config import AppConfig, load_config
 from pipelines.shared.manifest import Artifact, build_manifest, sha256_file
@@ -25,12 +24,15 @@ from pipelines.shared.mvt import (
     TileBuilder,
     lonlat_to_tile_coords,
     lonlat_to_tile_xy,
-    tile_bounds,
 )
 from pipelines.shared.tiles import Bounds, write_pmtiles
 
-MIN_ZOOM = 6
-MAX_ZOOM = 9
+MIN_ZOOM = 5  # the zoom the map opens at
+MAX_ZOOM = 8  # the client overzooms past this
+EXTENT = 4096
+BUFFER = 64
+MIN_STEP = 6  # tile units (4096 across) between kept vertices
+MIN_AREA = 40  # square tile units; smaller rings are invisible
 
 
 def _manager_of(props: dict[str, Any]) -> tuple[str, str]:
@@ -44,38 +46,89 @@ def _manager_of(props: dict[str, Any]) -> tuple[str, str]:
     return key, raw
 
 
-def _bbox_of(geometry: dict[str, Any]) -> tuple[float, float, float, float]:
-    xs: list[float] = []
-    ys: list[float] = []
-
-    def walk(obj: Any) -> None:
-        if isinstance(obj, (list, tuple)):
-            if len(obj) == 2 and all(isinstance(v, (int, float)) for v in obj):
-                x, y = obj
-                xs.append(float(x))
-                ys.append(float(y))
-                return
-            for item in obj:
-                walk(item)
-
-    walk(geometry["coordinates"])
-    return min(xs), min(ys), max(xs), max(ys)
+Ring = list[tuple[float, float]]
+Polygon = list[Ring]
 
 
-def _overlaps(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
-    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+def _polygons(geometry: dict[str, Any]) -> list[Polygon]:
+    """Every polygon of a Polygon or MultiPolygon, in Web Mercator [0, 1] units."""
+    kind = geometry.get("type")
+    if kind == "Polygon":
+        parts = [geometry["coordinates"]]
+    elif kind == "MultiPolygon":
+        parts = geometry["coordinates"]
+    else:
+        return []
+    return [
+        [[lonlat_to_tile_coords(pt[0], pt[1], 0, 0, 0, extent=1) for pt in ring] for ring in part]
+        for part in parts
+    ]
+
+
+def _clip_axis(ring: Ring, axis: int, limit: float, keep_above: bool) -> Ring:
+    """Sutherland-Hodgman against one axis-aligned edge."""
+    out: Ring = []
+    prev = ring[-1]
+    prev_in = (prev[axis] >= limit) == keep_above or prev[axis] == limit
+    for cur in ring:
+        cur_in = (cur[axis] >= limit) == keep_above or cur[axis] == limit
+        if cur_in != prev_in:
+            t = (limit - prev[axis]) / (cur[axis] - prev[axis])
+            other = prev[1 - axis] + t * (cur[1 - axis] - prev[1 - axis])
+            out.append((limit, other) if axis == 0 else (other, limit))
+        if cur_in:
+            out.append(cur)
+        prev, prev_in = cur, cur_in
+    return out
+
+
+def _clip(polygon: Polygon, box: tuple[float, float, float, float]) -> Polygon:
+    """Clip to (x0, y0, x1, y1). Empty when the exterior ring falls outside."""
+    out: Polygon = []
+    for i, ring in enumerate(polygon):
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        extent = (min(xs), min(ys), max(xs), max(ys))
+        for axis, limit, above, crosses in (
+            (0, box[0], True, extent[0] < box[0]),
+            (1, box[1], True, extent[1] < box[1]),
+            (0, box[2], False, extent[2] > box[2]),
+            (1, box[3], False, extent[3] > box[3]),
+        ):
+            if crosses and ring:
+                ring = _clip_axis(ring, axis, limit, above)
+        if len(ring) >= 3:
+            out.append(ring)
+        elif i == 0:
+            return []
+    return out
+
+
+def _tile_ring(ring: Ring, z: int, x: int, y: int) -> tuple[tuple[float, float], ...] | None:
+    """Integer tile coordinates, dropping points too close together to see."""
+    scale = EXTENT * 2**z
+    pts: list[tuple[float, float]] = []
+    for wx, wy in ring:
+        pt = (round(wx * scale - x * EXTENT), round(wy * scale - y * EXTENT))
+        if not pts or abs(pt[0] - pts[-1][0]) + abs(pt[1] - pts[-1][1]) >= MIN_STEP:
+            pts.append(pt)
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts.pop()
+    if len(pts) < 3:
+        return None
+    area = sum(
+        ax * by - bx * ay for (ax, ay), (bx, by) in zip(pts, (*pts[1:], pts[0]), strict=True)
+    )
+    return tuple(pts) if abs(area) >= 2 * MIN_AREA else None
 
 
 def build_vector_tiles(
     geojson: dict[str, Any], app_config: AppConfig
 ) -> dict[tuple[int, int, int], bytes]:
-    """Tile every polygon feature into XYZ tiles across the configured zooms.
+    """Tile every polygon across the configured zooms.
 
-    Features are emitted whole into any tile their bbox touches; coordinates
-    outside a tile's 4096-unit extent are valid MVT and clipped at render
-    time by MapLibre. This keeps tiling deterministic and dependency-free;
-    true per-tile simplification is a documented v1 trade-off (see
-    docs/methods.md).
+    Each polygon is clipped to a tile (plus a small buffer so outlines do not
+    show at tile edges), then to that tile's children, so a parcel covering
+    half a state costs each tile only the part inside it.
     """
     unknown = validate_taxonomy_keys(
         app_config, {_manager_of(f["properties"])[0] for f in geojson["features"]}
@@ -83,49 +136,62 @@ def build_vector_tiles(
     if unknown:
         raise SystemExit(f"taxonomy keys missing from config: {unknown}")
 
-    tiles: dict[tuple[int, int, int], bytes] = {}
-    west, south, east, north = (
-        app_config.aoi.bbox.west,
-        app_config.aoi.bbox.south,
-        app_config.aoi.bbox.east,
-        app_config.aoi.bbox.north,
-    )
-    for z in range(MIN_ZOOM, MAX_ZOOM + 1):
-        x0, y0 = lonlat_to_tile_xy(west, north, z)
-        x1, y1 = lonlat_to_tile_xy(east, south, z)
-        for x in range(x0, x1 + 1):
-            for y in range(y0, y1 + 1):
-                tb = tile_bounds(z, x, y)
-                builder = TileBuilder()
-                layer = builder.layer("padus")
-                fid = 0
-                for feature in geojson["features"]:
-                    if feature["geometry"].get("type") != "Polygon":
-                        continue
-                    fbox = _bbox_of(feature["geometry"])
-                    if not _overlaps(fbox, tb):
-                        continue
-                    key, raw = _manager_of(feature["properties"])
-                    rings = [
-                        tuple(lonlat_to_tile_coords(lon, lat, z, x, y) for lon, lat in ring)
-                        for ring in feature["geometry"]["coordinates"]
-                    ]
-                    layer.add_feature(
-                        GeometryType.POLYGON, rings, {"manager": key, "raw": raw}, fid
-                    )
-                    fid += 1
-                if fid:
-                    tiles[(z, x, y)] = builder.encode()
-    return tiles
+    layers: dict[tuple[int, int, int], TileBuilder] = {}
+    counts: dict[tuple[int, int, int], int] = {}
+
+    def visit(polygon: Polygon, attributes: dict[str, str], z: int, x: int, y: int) -> None:
+        size = 1 / 2**z
+        pad = size * BUFFER / EXTENT
+        clipped = _clip(
+            polygon,
+            (x * size - pad, y * size - pad, (x + 1) * size + pad, (y + 1) * size + pad),
+        )
+        if not clipped:
+            return
+        if z >= MIN_ZOOM:
+            rings = [_tile_ring(ring, z, x, y) for ring in clipped]
+            if rings[0] is not None:
+                key = (z, x, y)
+                fid = counts.get(key, 0)
+                layers.setdefault(key, TileBuilder()).layer("padus").add_feature(
+                    GeometryType.POLYGON, [r for r in rings if r is not None], attributes, fid
+                )
+                counts[key] = fid + 1
+        if z < MAX_ZOOM:
+            for cx in (2 * x, 2 * x + 1):
+                for cy in (2 * y, 2 * y + 1):
+                    visit(clipped, attributes, z + 1, cx, cy)
+
+    bbox = app_config.aoi.bbox
+    x0, y0 = lonlat_to_tile_xy(bbox.west, bbox.north, MIN_ZOOM)
+    x1, y1 = lonlat_to_tile_xy(bbox.east, bbox.south, MIN_ZOOM)
+    for feature in geojson["features"]:
+        attributes = {"manager": _manager_of(feature["properties"])[0]}
+        for polygon in _polygons(feature["geometry"]):
+            if len(polygon[0]) < 3:
+                continue
+            xs, ys = [p[0] for p in polygon[0]], [p[1] for p in polygon[0]]
+            n = 2**MIN_ZOOM
+            for x in range(max(x0, int(min(xs) * n)), min(x1, int(max(xs) * n)) + 1):
+                for y in range(max(y0, int(min(ys) * n)), min(y1, int(max(ys) * n)) + 1):
+                    visit(polygon, attributes, MIN_ZOOM, x, y)
+    return {key: builder.encode() for key, builder in layers.items()}
 
 
 @click.command()
-@click.option("--input", "input_path", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--input", "input_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--fetch", is_flag=True, help="Read the USGS PAD-US service instead of --input.")
 @click.option("--publication-date", type=click.DateTime(["%Y-%m-%d"]), required=True)
 @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
-def build(input_path: Path, publication_date: dt.datetime, out_dir: Path) -> None:
+def build(
+    input_path: Path | None, fetch: bool, publication_date: dt.datetime, out_dir: Path
+) -> None:
     app_config = load_config()
-    geojson: dict[str, Any] = json.loads(input_path.read_text())
+    if fetch == (input_path is not None):
+        raise click.UsageError("pass exactly one of --input and --fetch")
+    geojson: dict[str, Any] = (
+        json.loads(input_path.read_text()) if input_path else fetch_padus(app_config.aoi.bbox)
+    )
     tiles = build_vector_tiles(geojson, app_config)
     if not tiles:
         raise SystemExit("no features tiled; check input coverage")
@@ -143,9 +209,7 @@ def build(input_path: Path, publication_date: dt.datetime, out_dir: Path) -> Non
         tile_type=TileType.MVT,
         bounds=bbox,
         attribution="PAD-US, USGS. Public domain.",
-        extra_metadata={
-            "vector_layers": [{"id": "padus", "fields": {"manager": "String", "raw": "String"}}]
-        },
+        extra_metadata={"vector_layers": [{"id": "padus", "fields": {"manager": "String"}}]},
     )
 
     taxonomy_path = out_dir / "managers.json"

@@ -93,5 +93,6 @@ def test_mvt_tiles_gzip_and_decode(tmp_path: Path, padus_geojson, app_config) ->
         "private",
         "unknown",
         "federal_other",
+        "local",
     }
     assert any(f["geometry"]["type"] == "Polygon" for f in geojson["features"])

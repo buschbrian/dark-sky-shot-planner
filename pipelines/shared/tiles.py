@@ -49,7 +49,7 @@ def write_pmtiles(
         for key in sorted(tiles):
             blob = tiles[key]
             if tile_type == TileType.MVT:
-                blob = gzip.compress(blob)
+                blob = gzip.compress(blob, mtime=0)  # same input, same bytes
             writer.write_tile(zxy_to_tileid(*key), blob)
         header = {
             "spec_version": 3,

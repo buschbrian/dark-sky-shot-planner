@@ -19,9 +19,9 @@ from typing import Any, cast
 import click
 from pmtiles.tile import TileType
 
-from pipelines.light_pollution.downsample import downsample_grid
 from pipelines.light_pollution.radiance import legend_stops
 from pipelines.light_pollution.rasterize import Grid, render_tile, tiles_for_bbox
+from pipelines.light_pollution.skyglow import skyglow_grid
 from pipelines.shared.config import load_config
 from pipelines.shared.manifest import Artifact, build_manifest, sha256_file
 from pipelines.shared.tiles import Bounds, write_pmtiles
@@ -87,12 +87,12 @@ def build(
     legend_path = out_dir / "legend.json"
     legend_path.write_text(json.dumps(legend, indent=2))
 
-    # Downsampled radiance grid for client-side point lookups ("how dark is
-    # this spot?"). Small enough to ship as JSON; carries the same source
-    # year so the UI labels staleness honestly.
-    grid_out_path = out_dir / "radiance-grid-lowres.json"
-    lowres = downsample_grid(grid, step_deg=0.25)
-    grid_out_path.write_text(json.dumps(lowres))
+    # Glow index for client-side point lookups ("how dark is this spot?").
+    # Carries the source year so the UI states the data's real age.
+    grid_out_path = out_dir / "skyglow-grid.json"
+    grid_out_path.write_text(
+        json.dumps({"source_year": year, "source_product": product, **skyglow_grid(grid)})
+    )
 
     manifest = build_manifest(
         layer_id="light_pollution",

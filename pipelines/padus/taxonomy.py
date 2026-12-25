@@ -1,34 +1,39 @@
 """Land-manager taxonomy normalization for PAD-US.
 
-PAD-US carries a rich managerial hierarchy (Mang_Type, Mang_Name, Cat_Describe).
-We collapse it into a small readable set defined in config so the map and the
-answer text stay legible. Pure functions only.
+PAD-US codes the manager in ``Mang_Name`` ("BLM", "SLB", ...). Those codes map
+to a small readable set in config, which the client reads too, so the map and
+the answer cannot disagree. Spelled-out names are matched on whole words.
+Pure functions only.
 """
 
 from __future__ import annotations
 
-from pipelines.shared.config import AppConfig
+import re
+from functools import lru_cache
 
-# Substrings are matched case-insensitively against PAD-US Mang_Name /
-# Mang_Type fields. Order matters: first match wins.
-_BLM_MARKERS = ("BLM", "BUREAU OF LAND MANAGEMENT")
-_USFS_MARKERS = ("USFS", "FOREST SERVICE", "US FOREST")
-_NPS_MARKERS = ("NPS", "NATIONAL PARK SERVICE")
-_FEDERAL_OTHER_MARKERS = (
-    "FWS",
-    "FISH AND WILDLIFE",
-    "BUREAU OF RECLAMATION",
-    "DOD",
-    "DOD-",
-    "ARMY",
-    "AIR FORCE",
-    "NAVY",
-    "TVA",
-    "BOR",
-    "USBR",
+from pipelines.shared.config import AppConfig, load_config
+
+# Whole words or phrases, first match wins. Whole words matter: "TRUST " is
+# not "ST ", and "PRESERVATION" is not a reservation.
+_NAME_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (key, re.compile(rf"\b(?:{pattern})\b"))
+    for key, pattern in (
+        ("federal_blm", "BLM|BUREAU OF LAND MANAGEMENT"),
+        ("federal_usfs", "USFS|FOREST SERVICE"),
+        ("federal_nps", "NPS|NATIONAL PARK SERVICE"),
+        (
+            "federal_other",
+            "FWS|US FISH AND WILDLIFE|BUREAU OF RECLAMATION|DOD|ARMY|AIR FORCE|NAVY|TVA|USBR",
+        ),
+        ("tribal", "TRIBAL|TRIBE|INDIAN|NATION|RESERVATION"),
+        ("state", "STATE|DIVISION OF WILDLIFE|DEPT OF NATURAL"),
+    )
 )
-_STATE_MARKERS = ("STATE", "ST ", "DIVISION OF WILDLIFE", "DEPT OF NATURAL")
-_TRIBAL_MARKERS = ("TRIBAL", "INDIAN", "NATION ", "RESERV")
+
+
+@lru_cache(maxsize=1)
+def _codes() -> dict[str, str]:
+    return {code: entry.class_key for code, entry in load_config().manager_codes.items()}
 
 
 def normalize_manager(
@@ -43,21 +48,14 @@ def normalize_manager(
     when PAD-US marks the gap explicitly), because a wrong guess about land
     status is worse than an honest unknown.
     """
+    code = _codes().get((mang_name or "").strip().upper())
+    if code is not None:
+        return code
     haystack = f"{mang_name or ''} {mang_type or ''} {category or ''}".upper()
-
-    if any(m in haystack for m in _BLM_MARKERS):
-        return "federal_blm"
-    if any(m in haystack for m in _USFS_MARKERS):
-        return "federal_usfs"
-    if any(m in haystack for m in _NPS_MARKERS):
-        return "federal_nps"
-    if any(m in haystack for m in _FEDERAL_OTHER_MARKERS):
-        return "federal_other"
-    if any(m in haystack for m in _TRIBAL_MARKERS):
-        return "tribal"
-    if any(m in haystack for m in _STATE_MARKERS):
-        return "state"
-    if "PRIVATE" in haystack or (category or "").upper() == "PUBG":
+    for key, pattern in _NAME_RULES:
+        if pattern.search(haystack):
+            return key
+    if re.search(r"\bPRIVATE\b", haystack) or (category or "").upper() == "PUBG":
         return "private"
     return "unknown"
 
