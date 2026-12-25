@@ -13,9 +13,11 @@ import { dataNoticeText } from "./datanotice";
 import { nightsFrom, rankPlaces, skyNight, type Place, type SkyNight } from "./finder/rank";
 import { geocode, matchPlace, parseCoordinates, type Point } from "./finder/search";
 import { loadSaved, sameSpot, storeSaved } from "./finder/saved";
-import { fetchLandRecords, landText } from "./land/padus";
+import { fetchLandRecords, landText, type LandRecord } from "./land/padus";
 // Type-only: erased at build, so maplibre stays out of the entry chunk.
 import type * as MapViewModule from "./map/mapview";
+import { coreUp } from "./night/hours";
+import { nightVerdict, skyBlocker } from "./night/verdict";
 import { dataUrl } from "./paths";
 import { glowLabel, sampleGlow, type SkyGlowGrid } from "./radiance";
 import { eveningOf, tonightIso } from "./state/tonight";
@@ -31,6 +33,7 @@ import { renderAnswer, renderAnswerError, setAnswerRow } from "./ui/answer";
 import { renderFinder } from "./ui/finder";
 import { buildSkyEvents, formattersFor, type SkyEventsResult } from "./events/agenda";
 import { renderSkyEvents, renderSkyEventsMessage } from "./ui/skyevents";
+import { renderTimeline, renderVerdict } from "./ui/verdict";
 import type { AppConfigJson, DataStatusJson, ManifestJson } from "./config";
 
 interface AppData {
@@ -344,15 +347,14 @@ async function renderSpot(spot: Point, request: number): Promise<void> {
   renderSaveControl(spot, name, known?.saved ?? false);
 
   const horizonSite = siteFor(appData?.horizons ?? null, latitude, longitude);
+  const horizon = horizonSite ? horizonFn(horizonSite) : undefined;
+  const eveningUtc = eveningOf(date, zone);
   let report: NightReport;
   try {
-    report = planNight({
-      latitude,
-      longitude,
-      eveningUtc: eveningOf(date, zone),
-      ...(horizonSite ? { horizon: horizonFn(horizonSite) } : {}),
-    });
+    report = planNight({ latitude, longitude, eveningUtc, ...(horizon ? { horizon } : {}) });
   } catch (err) {
+    $("verdict").hidden = true;
+    $("timeline").hidden = true;
     renderAnswerError(answerEl, `Could not compute night plan: ${String(err)}`);
     return;
   }
@@ -372,8 +374,31 @@ async function renderSpot(spot: Point, request: number): Promise<void> {
     horizonSite,
   });
 
-  void fillClouds(answerEl, spot, report, zone, request);
-  void fillLand(answerEl, spot, request);
+  const core = report.darkness
+    ? coreUp(latitude, longitude, report.darkness, gcMinAltitude(), horizon)
+    : [];
+  const night = { report, latitude, longitude, eveningUtc, date, zone, core };
+  const clouds = fillClouds(answerEl, spot, report, zone, request);
+  const land = fillLand(answerEl, spot, request);
+  const decide = (forecast: CloudForecast | null, records: LandRecord[] | null) =>
+    nightVerdict({
+      report,
+      now: new Date(),
+      forecast,
+      land: records,
+      glow: glow !== null && appData?.config ? glowLimits(glow, appData.config) : null,
+    });
+  // The sky alone can settle a "no"; anything else waits for clouds and land.
+  const settled = skyBlocker(report, new Date()) !== null;
+  $("verdict").hidden = false;
+  renderVerdict($("verdict"), settled ? decide(null, null) : null, core, zone);
+  renderTimeline($("timeline"), night);
+  void Promise.all([clouds, land]).then(([forecast, records]) => {
+    if (request !== viewRequest) return;
+    const verdict = decide(forecast, records);
+    if (!settled) renderVerdict($("verdict"), verdict, core, zone);
+    renderTimeline($("timeline"), { ...night, forecast, stretch: verdict.stretch });
+  });
 
   // The ±30-day sweep is 0.1–0.4 s of ephemeris; it is deferred until the
   // answer above has painted, so the number the user came for never waits.
@@ -386,37 +411,61 @@ async function fillClouds(
   report: NightReport,
   zone: string,
   request: number,
-): Promise<void> {
+): Promise<CloudForecast | null> {
   if (!report.moonFreeWindows.length) {
     setAnswerRow(answerEl, "clouds", "Not checked: there are no moon-free dark hours to cover.");
-    return;
+    return fetchCloudForecasts([spot]).then(
+      ([forecast]) => forecast ?? null,
+      () => null,
+    ); // the timeline still shows it
   }
   let text: string;
+  let forecast: CloudForecast | null = null;
   try {
-    const [forecast] = await fetchCloudForecasts([spot]);
-    const pct = averageCloudCover(forecast!, report.moonFreeWindows);
+    forecast = (await fetchCloudForecasts([spot]))[0]!;
+    const pct = averageCloudCover(forecast, report.moonFreeWindows);
     text =
       pct === null
         ? `No forecast for this night. Forecasts reach about ${MAX_FORECAST_DAYS} days ahead.`
-        : `${pct}% on average over the moon-free hours (Open-Meteo, fetched ${clock(forecast!.fetchedAt, zone)})`;
+        : `${pct}% on average over the moon-free hours (Open-Meteo, fetched ${clock(forecast.fetchedAt, zone)})`;
   } catch {
     text = "The forecast is unavailable right now.";
   }
   if (request === viewRequest) setAnswerRow(answerEl, "clouds", text);
+  return forecast;
 }
 
-async function fillLand(answerEl: HTMLElement, spot: Point, request: number): Promise<void> {
+/** The land records, or null when they could not be looked up. */
+async function fillLand(
+  answerEl: HTMLElement,
+  spot: Point,
+  request: number,
+): Promise<LandRecord[] | null> {
+  let records: LandRecord[] | null = null;
   let text = "The land record is unavailable right now. Check who manages this spot before you go.";
   try {
     if (appData?.config) {
-      text = landText(
-        await fetchLandRecords(spot.latitude, spot.longitude, appData.config.manager_codes),
+      records = await fetchLandRecords(
+        spot.latitude,
+        spot.longitude,
+        appData.config.manager_codes,
       );
+      text = landText(records);
     }
   } catch {
     // keep the message above
   }
   if (request === viewRequest) setAnswerRow(answerEl, "land", text);
+  return records;
+}
+
+function glowLimits(
+  index: number,
+  { sky_glow }: AppConfigJson,
+): { index: number; noticeable: number; city: number } {
+  // The brightest class, "City sky", is where the Milky Way is lost.
+  const city = Math.max(...sky_glow.breakpoints.map((b) => b.index));
+  return { index, noticeable: sky_glow.noticeable_index, city };
 }
 
 function renderSaveControl(spot: Point, name: string | null, saved: boolean): void {

@@ -89,14 +89,9 @@ to the lower glow index. Places at or above `noticeable_index` come last.
 The point is looked up in the USGS-hosted PAD-US 4.1 fee-manager service. The
 answer gives the unit, the manager, the public access PAD-US lists and the year
 of the boundary record. No record is reported as "treat it as private", never
-as open.
-
-## Land manager
-
-PAD-US polygons normalized to eight manager classes (ADR-0004). The name
-shown is who manages the land per PAD-US — it is a boundary dataset, not a
-permission system. Access rules, hours, and permits come from the managing
-agency; the UI links to them rather than asserting anything.
+as open. PAD-US is a boundary dataset, not a permission system: access rules,
+hours and permits come from the managing agency. The map groups managers into
+classes (ADR-0004).
 
 ## Cloud forecast
 
@@ -105,6 +100,14 @@ moon-free window(s). Each hourly value stands for the half hour either side
 of its timestamp, so a window shorter than an hour still gets its nearest
 hour. Fetched live in your browser with no key; carries its own attribution
 and model-run freshness in the provenance panel.
+
+## Verdict and timeline
+
+The verdict uses the rules in ADR-0015. It works on the longest unbroken run of
+forecast hours, inside the moonless dark windows still to come, with cloud at
+or below 30%. The timeline runs from sunset to sunrise (sun's center at
+−0.833°). Its core row is sampled every 5 minutes, at or above the configured
+altitude and above the terrain where that has been measured.
 
 ## Freshness
 
