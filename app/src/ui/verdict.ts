@@ -42,7 +42,7 @@ function stretchText(verdict: Verdict, core: readonly Interval[], zone: string):
   const [up] = intersect(core, [stretch]);
   const milkyWay = up
     ? `Milky Way core up ${range(up)}.`
-    : "The Milky Way core is not up then.";
+    : "The Milky Way core is not in view then.";
   return `${lead} ${range(stretch)}. ${milkyWay}`;
 }
 
@@ -55,7 +55,7 @@ export interface TimelineInput {
   zone: string;
   core: readonly Interval[];
   /** undefined while it is on its way; null when there is none. */
-  forecast?: CloudForecast | null;
+  forecast?: CloudForecast | null | undefined;
   stretch?: Interval | null;
 }
 
@@ -75,7 +75,7 @@ export function renderTimeline(el: HTMLElement, input: TimelineInput): void {
   const rows = [
     row("Dark", night, [report.darkness], range, range(report.darkness)),
     row("Moon up", night, moon, range, list(moon, "not up")),
-    row("Core up", night, core, range, list(core, "not up in the dark")),
+    row("Core up", night, core, range, list(core, "not in view in the dark")),
     row("Clouds", night, clouds, (h) => `${range(h)}: ${h.cover}% cloud`, cloudSummary(clouds, zone, forecast)),
   ];
   if (input.stretch) {

@@ -1,8 +1,40 @@
+import { deflateSync } from "node:zlib";
+
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+const TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/**";
+
+/** A terrain tile that is 1,500 m everywhere. */
+function flatTerrain(): Buffer {
+  const chunk = (type: string, body: Buffer): Buffer => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, "ascii");
+    return Buffer.concat([head, body, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(256, 0);
+  ihdr.writeUInt32BE(256, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(768, Buffer.from([133, 220, 0]))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(Array<Buffer>(256).fill(row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 /** Live services are stubbed, so the suite does not depend on them. */
 test.beforeEach(async ({ page }) => {
+  await page.route(TERRAIN, (route) =>
+    route.fulfill({
+      body: flatTerrain(),
+      contentType: "image/png",
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
   await page.route("https://api.open-meteo.com/**", (route) => {
     const sites = new URL(route.request().url()).searchParams.get("latitude")!.split(",");
     const start = new Date();
@@ -214,10 +246,24 @@ test.describe("text-first flows", () => {
     await expect(answer).toContainText(/Terrain horizon/);
     await expect(answer).toContainText(/Clears the terrain at/);
     await expect(answer).toContainText(/measured skyline for Candlestick Camp/);
-    // 2 km away is outside the site's radius: flat horizon, no terrain row.
+    // 2 km away is outside the site's radius, so the skyline is calculated.
     await page.goto("/#lat=38.39200&lon=-109.96542&date=2027-04-10");
-    await expect(answer).toContainText(/Galactic Center/);
+    await expect(answer).toContainText(/at most 22\.\d° above it.* calculated from USGS/);
+  });
+
+  test("says so when the terrain cannot be checked, and skips it in winter", async ({ page }) => {
+    let asked = 0;
+    await page.route(TERRAIN, (route) => {
+      asked++;
+      return route.abort();
+    });
+    const answer = page.locator("#answer");
+    await page.goto("/#lat=38.39200&lon=-109.96542&date=2026-12-10");
+    await expect(page.locator("#verdict .verdict-title")).toHaveText(/^(Go|Maybe|No)$/);
     await expect(answer).not.toContainText(/Terrain horizon/);
+    expect(asked).toBe(0);
+    await page.goto("/#lat=38.39200&lon=-109.96542&date=2027-04-10");
+    await expect(answer).toContainText(/terrain could not be checked. Core times assume a flat/);
   });
 
   test("sky events answer 'what else is happening' for this spot and date", async ({ page }) => {

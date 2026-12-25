@@ -1,7 +1,7 @@
 import "../style.css";
 
 import { horizonFn, siteFor, type HorizonIndexJson } from "./astronomy/horizon";
-import { planNight, type NightReport } from "./astronomy/planner";
+import { gcVisibility, planNight, type NightReport } from "./astronomy/planner";
 import {
   MAX_FORECAST_DAYS,
   averageCloudCover,
@@ -16,8 +16,8 @@ import { loadSaved, sameSpot, storeSaved } from "./finder/saved";
 import { fetchLandRecords, landText, type LandRecord } from "./land/padus";
 // Type-only: erased at build, so maplibre stays out of the entry chunk.
 import type * as MapViewModule from "./map/mapview";
-import { coreUp } from "./night/hours";
-import { nightVerdict, skyBlocker } from "./night/verdict";
+import { coreUp, intersect } from "./night/hours";
+import { nightVerdict, skyBlocker, type Verdict } from "./night/verdict";
 import { dataUrl } from "./paths";
 import { glowLabel, sampleGlow, type SkyGlowGrid } from "./radiance";
 import { eveningOf, tonightIso } from "./state/tonight";
@@ -28,8 +28,15 @@ import {
   updateUrlState,
   type UrlState,
 } from "./state/urlstate";
+import { spotSkyline } from "./terrain/spot";
 import { clock, dateInZone, dateLabel, siteZone } from "./time/zone";
-import { renderAnswer, renderAnswerError, setAnswerRow } from "./ui/answer";
+import {
+  CALCULATED_SOURCE,
+  renderAnswer,
+  renderAnswerError,
+  setAnswerRow,
+  terrainText,
+} from "./ui/answer";
 import { renderFinder } from "./ui/finder";
 import { buildSkyEvents, formattersFor, type SkyEventsResult } from "./events/agenda";
 import { renderSkyEvents, renderSkyEventsMessage } from "./ui/skyevents";
@@ -359,6 +366,13 @@ async function renderSpot(spot: Point, request: number): Promise<void> {
     return;
   }
 
+  let core = report.darkness
+    ? coreUp(latitude, longitude, report.darkness, gcMinAltitude(), horizon)
+    : [];
+  // Without a measured skyline, work one out, but only if there is a core for it to hide.
+  const awaitingSkyline =
+    !horizonSite && report.gc.risesDuringDarkness && intersect(core, report.moonFreeWindows).length > 0;
+
   const glow = glowAt(latitude, longitude);
   $("answer-date").textContent = dateLabel(date);
   renderAnswer(answerEl, {
@@ -372,12 +386,9 @@ async function renderSpot(spot: Point, request: number): Promise<void> {
         ? { label: glowLabel(glow, appData.config), year: appData.glowGrid.source_year }
         : null,
     horizonSite,
+    awaitingSkyline,
   });
 
-  const core = report.darkness
-    ? coreUp(latitude, longitude, report.darkness, gcMinAltitude(), horizon)
-    : [];
-  const night = { report, latitude, longitude, eveningUtc, date, zone, core };
   const clouds = fillClouds(answerEl, spot, report, zone, request);
   const land = fillLand(answerEl, spot, request);
   const decide = (forecast: CloudForecast | null, records: LandRecord[] | null) =>
@@ -389,16 +400,49 @@ async function renderSpot(spot: Point, request: number): Promise<void> {
       glow: glow !== null && appData?.config ? glowLimits(glow, appData.config) : null,
     });
   // The sky alone can settle a "no"; anything else waits for clouds and land.
-  const settled = skyBlocker(report, new Date()) !== null;
+  let verdict: Verdict | null = skyBlocker(report, new Date()) ? decide(null, null) : null;
+  let forecast: CloudForecast | null | undefined;
+  const draw = (): void => {
+    renderVerdict($("verdict"), verdict, core, zone);
+    renderTimeline($("timeline"), {
+      report,
+      latitude,
+      longitude,
+      eveningUtc,
+      date,
+      zone,
+      core,
+      forecast,
+      stretch: verdict?.stretch ?? null,
+    });
+  };
   $("verdict").hidden = false;
-  renderVerdict($("verdict"), settled ? decide(null, null) : null, core, zone);
-  renderTimeline($("timeline"), night);
-  void Promise.all([clouds, land]).then(([forecast, records]) => {
+  draw();
+  void Promise.all([clouds, land]).then(([cloudForecast, records]) => {
     if (request !== viewRequest) return;
-    const verdict = decide(forecast, records);
-    if (!settled) renderVerdict($("verdict"), verdict, core, zone);
-    renderTimeline($("timeline"), { ...night, forecast, stretch: verdict.stretch });
+    forecast = cloudForecast;
+    verdict = decide(cloudForecast, records);
+    draw();
   });
+  if (awaitingSkyline) {
+    void spotSkyline(latitude, longitude).then(
+      (skyline) => {
+        if (request !== viewRequest) return;
+        core = coreUp(latitude, longitude, report.darkness!, gcMinAltitude(), skyline);
+        const { terrain } = gcVisibility(latitude, longitude, report.moonFreeWindows, skyline);
+        setAnswerRow(answerEl, "terrain", terrainText(terrain!, CALCULATED_SOURCE, zone));
+        draw();
+      },
+      () => {
+        if (request !== viewRequest) return;
+        setAnswerRow(
+          answerEl,
+          "terrain",
+          "The terrain could not be checked. Core times assume a flat horizon.",
+        );
+      },
+    );
+  }
 
   // The ±30-day sweep is 0.1–0.4 s of ephemeris; it is deferred until the
   // answer above has painted, so the number the user came for never waits.

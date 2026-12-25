@@ -42,10 +42,11 @@ export function coreUp(
   const cells: Interval[] = [];
   for (let t = within.start.getTime(); t < within.end.getTime(); t += SAMPLE_MS) {
     const end = Math.min(t + SAMPLE_MS, within.end.getTime());
-    const middle = new Date((t + end) / 2);
-    const { altitude, azimuth } = Astronomy.Horizon(middle, observer, GC_RA_HOURS, GC_DEC_DEG);
+    // Sampled at the start of each step, as the planner's terrain times are.
+    const start = new Date(t);
+    const { altitude, azimuth } = Astronomy.Horizon(start, observer, GC_RA_HOURS, GC_DEC_DEG);
     if (altitude >= minAltitudeDeg && altitude > (horizon?.(azimuth) ?? 0)) {
-      cells.push({ start: new Date(t), end: new Date(end) });
+      cells.push({ start, end: new Date(end) });
     }
   }
   return join(cells);

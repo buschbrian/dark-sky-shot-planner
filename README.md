@@ -15,8 +15,8 @@ Each place opens an answer for one night, text-first:
   sun-below-−18° window with the moon-down window. The number nobody else
   surfaces well.
 - Galactic Center peak altitude and time, with an honest "out of season"
-  answer in winter — and, at sites with a measured skyline, when it actually
-  clears the terrain.
+  answer in winter — and when it actually clears the terrain, from a skyline
+  measured on site or calculated from USGS elevation data.
 - Land manager and listed public access from USGS PAD-US, looked up live for the
   exact point — who manages it, never "you may camp here."
 - City glow estimated from the lights within 200 km (NASA VIIRS).

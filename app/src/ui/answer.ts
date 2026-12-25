@@ -18,6 +18,8 @@ export interface AnswerContext {
   glow: { label: string; year: number } | null;
   /** The measured horizon the report was computed against, if one covers this spot. */
   horizonSite: HorizonSite | null;
+  /** A calculated skyline is on its way; its row is filled in later. */
+  awaitingSkyline: boolean;
 }
 
 export function fmtMinutes(mins: number): string {
@@ -94,7 +96,12 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
   }
 
   if (ctx.horizonSite && report.gc.risesDuringDarkness && report.gc.terrain) {
-    rows.push(["Terrain horizon", terrainText(report.gc.terrain, ctx.horizonSite, ctx.zone)]);
+    rows.push([
+      "Terrain horizon",
+      terrainText(report.gc.terrain, measuredSource(ctx.horizonSite), ctx.zone),
+    ]);
+  } else if (ctx.awaitingSkyline) {
+    rows.push(["Terrain horizon", "Checking…", "terrain"]);
   }
 
   if (ctx.glow) {
@@ -118,22 +125,24 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
 }
 
 /** Fill a row whose value arrives after the answer is on screen. */
-export function setAnswerRow(el: HTMLElement, key: "clouds" | "land", text: string): void {
+export function setAnswerRow(el: HTMLElement, key: "clouds" | "land" | "terrain", text: string): void {
   const dd = el.querySelector<HTMLElement>(`[data-row="${key}"]`);
   if (dd) dd.textContent = text;
 }
 
-export function terrainText(
-  terrain: TerrainVisibility,
-  site: HorizonSite,
-  zone: string,
-): string {
-  const localTime = (d: Date): string => clock(d, zone);
-  const source = `measured skyline for ${site.name} (${site.method}, ${site.measured_on}${
+export const CALCULATED_SOURCE =
+  "skyline calculated from USGS elevation data. Trees and buildings are not included, and walls close by can be off by a degree or two";
+
+export function measuredSource(site: HorizonSite): string {
+  return `measured skyline for ${site.name} (${site.method}, ${site.measured_on}${
     site.measured_azimuths < 360
       ? `; ${site.measured_azimuths}° of azimuth measured, the rest assumed flat`
       : ""
   })`;
+}
+
+export function terrainText(terrain: TerrainVisibility, source: string, zone: string): string {
+  const localTime = (d: Date): string => clock(d, zone);
   if (!terrain.clearsAt) {
     return `Stays behind the terrain all through moon-free darkness — ${source}.`;
   }
