@@ -668,39 +668,42 @@ async function boot(): Promise<void> {
   savedTheme.value = document.body.dataset.theme ?? "dark";
   savedTheme.addEventListener("change", () => applyTheme(savedTheme.value));
 
-  try {
-    appData = await loadData();
-  } catch (err) {
-    // The published artifacts are an enhancement. Losing them must never cost
-    // the user the answer, which is computed client-side.
-    console.error("app data unavailable; continuing in degraded mode", err);
-    appData = null;
-  }
-
+  // Controls work from the first paint: whatever is typed or chosen while the
+  // data loads is kept, and acted on once it has arrived.
   applyState(parseUrlState(location.hash));
-  renderProvenance();
-  renderDataNotice();
-  renderPlaceOptions();
-  renderLandKey();
+  const loaded = loadData().then(
+    (data) => {
+      appData = data;
+    },
+    (err: unknown) => {
+      // The published artifacts are an enhancement. Losing them must never cost
+      // the user the answer, which is computed client-side.
+      console.error("app data unavailable; continuing in degraded mode", err);
+    },
+  );
+  const whenLoaded = (action: () => unknown) => () => void loaded.then(action);
 
   $("place-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    void applySearch();
+    void loaded.then(applySearch);
   });
   $("date-input").addEventListener("change", () => {
     chosenDate = input("date-input").value || null;
-    void render();
+    void loaded.then(render);
   });
   for (const id of ["nights-select", "weekends-only"]) {
-    $(id).addEventListener("change", () => void render());
+    $(id).addEventListener("change", whenLoaded(render));
   }
   for (const id of LAYER_CHECKBOX_IDS) {
-    check(id).addEventListener("change", () => {
-      void ensureMap();
-      const state = currentState();
-      updateUrlState(state);
-      syncMap(state.layers);
-    });
+    check(id).addEventListener(
+      "change",
+      whenLoaded(() => {
+        void ensureMap();
+        const state = currentState();
+        updateUrlState(state);
+        syncMap(state.layers);
+      }),
+    );
   }
 
   window.addEventListener("hashchange", () => {
@@ -708,14 +711,20 @@ async function boot(): Promise<void> {
     if (location.hash && !location.hash.includes("=")) return;
     const wasOnList = point === null || !$("finder-panel").hidden;
     applyState(parseUrlState(location.hash));
-    void render();
-    if (wasOnList !== (point === null)) {
+    void loaded.then(() => {
+      void render();
+      if (wasOnList === (point === null)) return;
       // A different view: start reading it from its heading.
       window.scrollTo(0, 0);
       $(point ? "answer-heading" : "finder-heading").focus({ preventScroll: true });
-    }
+    });
   });
 
+  await loaded;
+  renderProvenance();
+  renderDataNotice();
+  renderPlaceOptions();
+  renderLandKey();
   await render();
   // After the first render: until the list has filled in, the map sits near
   // the top of the page and would load for everyone.

@@ -145,6 +145,25 @@ test.describe("text-first flows", () => {
     await expect(page.locator("#location-status")).toContainText("Planning");
   });
 
+  test("keeps what is typed while the data is still loading", async ({ page }) => {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/config.json", async (route) => {
+      await held;
+      await route.continue();
+    });
+    // The script restoring a saved theme shows that it is running.
+    await page.addInitScript(() => localStorage.setItem("theme", "light"));
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator("#theme-select")).toHaveValue("light");
+    await page.fill("#coord-input", "38.53, -109.90");
+    await page.fill("#date-input", "2026-08-22");
+    await page.click("#coord-apply");
+    release();
+    await expect(page.locator("#answer")).toContainText(/moon-free darkness/i);
+    await expect(page).toHaveURL(/lat=38.53&lon=-109.9&date=2026-08-22/);
+  });
+
   test("no astronomical darkness is stated plainly", async ({ page }) => {
     await page.goto("/#lat=48.99&lon=-114.03&date=2026-06-21");
     await page.waitForTimeout(1500);
