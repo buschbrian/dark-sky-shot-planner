@@ -25,6 +25,9 @@ honest gap. The taxonomy lives in config so extending it is a data change.
 
 ## Consequences
 
-Adding an agency means adding markers in `pipelines/padus/taxonomy.py` and
+*Amended 2026-12-25 (ADR-0014):* PAD-US manager codes map to classes in
+`manager_codes` in config, and a Local government class was added.
+
+Adding an agency means adding its code there, or a name rule in `pipelines/padus/taxonomy.py`, and
 a class entry in config. The client renders labels/colors from the same
 config file, so map and text cannot disagree.

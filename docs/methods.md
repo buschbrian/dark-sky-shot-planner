@@ -65,14 +65,31 @@ zone or coordinates are wrong and no profile is written.
 window. Displayed as a percentage; it contextualizes the headline number but
 is never itself the answer.
 
-## Sky brightness ("how dark is this spot?")
+## City glow ("how dark is this spot?")
 
-A downsampled VIIRS VNP46A4 radiance grid (0.25° cells, nearest-neighbor)
-published by the light-pollution pipeline is sampled at your point and mapped
-to a label via the same breakpoints that color the tiles (ADR-0005).
-**This is an annual composite average** — the label shows the source year so
-staleness is visible. It cannot see clouds, fireworks, or last month's new
-subdivision.
+The light-pollution pipeline averages VIIRS radiance to 0.05° blocks and, for
+each point of a 0.1° lattice, sums every block within 200 km weighted by
+area × distance^-2.5 (Walker's law, softened within 3 km). The client reads the
+nearest lattice point and labels it from `sky_glow` in config (ADR-0014).
+**This is a relative estimate from an annual average**, not a sky-quality
+reading: it leaves out terrain, haze, and lights outside the area of interest.
+
+## Trip finder ranking
+
+For each place and night: moon-free dark minutes, and the part of them with the
+Galactic Center at or above the configured altitude (10-minute samples, flat
+horizon). If any night compared has 30 or more core minutes the ranking uses
+core minutes, otherwise dark minutes. In the 7-night view those are multiplied
+by the forecast clear share, but only when the forecast covers every place and
+night. A place's rank comes from its best night, rounded to 30 minutes; ties go
+to the lower glow index. Places at or above `noticeable_index` come last.
+
+## Land manager
+
+The point is looked up in the USGS-hosted PAD-US 4.1 fee-manager service. The
+answer gives the unit, the manager, the public access PAD-US lists and the year
+of the boundary record. No record is reported as "treat it as private", never
+as open.
 
 ## Land manager
 
