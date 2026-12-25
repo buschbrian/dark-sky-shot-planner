@@ -98,7 +98,7 @@ describe("Galactic Center against a measured horizon", () => {
     const { gc } = planNight({ ...JUNE, horizon: horizonFn(site(flat(59))) });
     expect(gc.terrain!.clearsAt).toBeNull();
     expect(gc.terrain!.maxClearanceDeg).toBeLessThan(0);
-    expect(terrainText(gc.terrain!, site(flat(59)))).toMatch(/^Stays behind the terrain/);
+    expect(terrainText(gc.terrain!, site(flat(59)), "America/Denver")).toMatch(/^Stays behind the terrain/);
   });
 
   it("uses the real Candlestick Camp skyline (1–8.7° rim)", () => {
@@ -109,7 +109,7 @@ describe("Galactic Center against a measured horizon", () => {
     // Clearance is the flat-horizon altitude minus a rim between 1.0° and 8.7°.
     expect(terrain.maxClearanceDeg).toBeLessThan(flatReport.maxAltitudeDeg! - 1);
     expect(terrain.maxClearanceDeg).toBeGreaterThan(flatReport.maxAltitudeDeg! - 8.8);
-    expect(terrainText(terrain, real)).toContain("measured skyline for Candlestick Camp");
+    expect(terrainText(terrain, real, "America/Denver")).toContain("measured skyline for Candlestick Camp");
   });
 
   it("says how much of a partial (photo-measured) profile is real", () => {
@@ -117,6 +117,6 @@ describe("Galactic Center against a measured horizon", () => {
     for (let az = 100; az < 220; az++) alts[az] = 3;
     const partial = site(alts);
     const terrain = planNight({ ...JUNE, horizon: horizonFn(partial) }).gc.terrain!;
-    expect(terrainText(terrain, partial)).toContain("120° of azimuth measured, the rest assumed flat");
+    expect(terrainText(terrain, partial, "America/Denver")).toContain("120° of azimuth measured, the rest assumed flat");
   });
 });

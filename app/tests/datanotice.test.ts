@@ -10,8 +10,7 @@ const status = (layers: DataStatusJson["layers"]): DataStatusJson => ({
 });
 
 const TAIL =
-  "an offline fixture, not real coverage. Darkness, moon, and Galactic Center times are computed " +
-  "in your browser and are unaffected. See docs/credentials-setup.md to enable the real layers.";
+  "a placeholder, not real coverage. The answers above the map do not use it.";
 
 describe("dataNoticeText", () => {
   it("names both fixture layers in data-status order (the default fixture build)", () => {

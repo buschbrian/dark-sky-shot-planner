@@ -1,7 +1,136 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+/** Live services are stubbed, so the suite does not depend on them. */
+test.beforeEach(async ({ page }) => {
+  await page.route("https://api.open-meteo.com/**", (route) => {
+    const sites = new URL(route.request().url()).searchParams.get("latitude")!.split(",");
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const time = Array.from({ length: 16 * 24 }, (_, i) =>
+      new Date(start.getTime() + i * 3_600_000).toISOString().slice(0, 16),
+    );
+    // The first place is clouded out; every other one is mostly clear.
+    const list = sites.map((_, i) => ({
+      hourly: { time, cloud_cover: time.map(() => (i === 0 && sites.length > 1 ? 100 : 10)) },
+    }));
+    return route.fulfill({ json: list.length === 1 ? list[0] : list });
+  });
+  await page.route("https://geocoding-api.open-meteo.com/**", (route) =>
+    route.fulfill({
+      json: {
+        results: [
+          { name: "Moab", admin1: "Oklahoma", latitude: 35, longitude: -97 },
+          { name: "Moab", admin1: "Utah", latitude: 38.57332, longitude: -109.54984 },
+        ],
+      },
+    }),
+  );
+  await page.route("https://services.arcgis.com/**", (route) =>
+    route.fulfill({
+      json: {
+        features: [
+          {
+            attributes: {
+              FeatClass: "Fee",
+              Mang_Name: "BLM",
+              Unit_Nm: "National Public Lands",
+              Pub_Access: "OA",
+              Src_Date: "2022/02/14",
+            },
+          },
+        ],
+      },
+    }),
+  );
+});
+
+test.describe("trip finder", () => {
+  test("ranks places, discounts clouds, and opens one", async ({ page }) => {
+    await page.goto("/");
+    const finder = page.locator("#finder");
+    await expect(finder).toContainText(/moonless (hours|sky) and cloud cover/);
+    await expect(finder.locator("li:visible")).toHaveCount(8);
+    await expect(page.locator("#answer-panel")).toBeHidden();
+    // The clouded-out place is not among the first shown.
+    await expect(finder.locator("li:visible")).not.toContainText(["Natural Bridges"]);
+
+    await finder.getByRole("button", { name: /Show all/ }).click();
+    await expect(finder.locator("li:visible")).toHaveCount(21);
+
+    const first = finder.locator(".spot-name").first();
+    const name = await first.textContent();
+    await first.click();
+    await expect(page.locator("#answer-heading")).toHaveText(name!);
+    await expect(page.locator("#answer-heading")).toBeFocused();
+    await expect(page.locator("#finder-panel")).toBeHidden();
+    await page.goBack();
+    await expect(page.locator("#finder-panel")).toBeVisible();
+  });
+
+  test("a month of weekends round-trips and says clouds are left out", async ({ page }) => {
+    await page.goto("/#date=2027-06-01&nights=30&weekends=1");
+    await expect(page.locator("#nights-select")).toHaveValue("30");
+    await expect(page.locator("#weekends-only")).toBeChecked();
+    const finder = page.locator("#finder");
+    await expect(finder).toContainText(/Milky Way core up/);
+    await expect(finder).toContainText(/Clouds are not counted/);
+    await expect(finder.locator(".spot-best").first()).toHaveText(/^(Fri|Sat), Jun .*core up/);
+    await expect(page).toHaveURL(/nights=30&weekends=1/);
+  });
+
+  test("a saved spot joins the ranking and can be removed", async ({ page }) => {
+    await page.goto("/#lat=38.37403&lon=-109.96542&date=2027-04-10");
+    await page.fill("#save-name", "White Rim camp");
+    await page.click("#save-button");
+    await expect(page.locator("#save-status")).toContainText(/Saved in this browser/);
+    await page.click("#back-to-list");
+    await page.getByRole("button", { name: /Show all 22/ }).click();
+    await page.getByRole("link", { name: "White Rim camp" }).click();
+    await page.click("#save-button");
+    await expect(page.locator("#save-status")).toHaveText("Removed.");
+  });
+
+  test("still ranks by the sky when the forecast is down", async ({ page }) => {
+    await page.route("https://api.open-meteo.com/**", (route) => route.abort());
+    await page.goto("/");
+    await expect(page.locator("#finder")).toContainText(/forecast is unavailable right now/);
+    await expect(page.locator("#finder li:visible")).toHaveCount(8);
+  });
+});
+
 test.describe("text-first flows", () => {
+  test("finds a listed place and a town by name", async ({ page }) => {
+    await page.goto("/");
+    await page.fill("#coord-input", "goblin valley");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#answer-heading")).toHaveText("Goblin Valley State Park");
+    await page.fill("#coord-input", "Moab");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#answer-heading")).toHaveText("Moab, Utah"); // not the one in Oklahoma
+  });
+
+  test("fills in clouds and the land manager for the spot", async ({ page }) => {
+    await page.goto("/#lat=38.53&lon=-109.9");
+    const answer = page.locator("#answer");
+    await expect(answer).toContainText("National Public Lands (Bureau of Land Management)");
+    await expect(answer).toContainText(/Listed as open to the public/);
+    await expect(answer).not.toContainText(/camp/i);
+  });
+
+  test("opens on tonight at the spot, not the UTC date", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-26T01:30:00Z")); // 6:30 PM on the 25th in Utah
+    await page.goto("/#lat=38.53&lon=-109.9");
+    await expect(page.locator("#date-input")).toHaveValue("2026-12-25");
+  });
+
+  test("shows Arizona clocks for an Arizona spot", async ({ page }) => {
+    await page.goto("/#lat=36.3&lon=-113.45&date=2027-07-04");
+    await expect(page.locator("#answer")).toContainText(/, MST/);
+    await page.goto("/#lat=38.53&lon=-109.9&date=2027-07-04");
+    await expect(page.locator("#answer")).toContainText(/, MDT/);
+  });
+
   test("full answer flow by keyboard only, map never focused", async ({ page }) => {
     await page.goto("/");
     await page.fill("#coord-input", "38.53, -109.90");
@@ -84,7 +213,7 @@ test.describe("text-first flows", () => {
     // A phone-sized viewport keeps #map well below the fold at load.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await expect(page.locator("#answer")).toContainText(/Enter a location/i);
+    await expect(page.locator("#finder li").first()).toBeVisible();
     await expect(page.locator("#map canvas")).toHaveCount(0);
 
     await page.locator("#map").scrollIntoViewIfNeeded();

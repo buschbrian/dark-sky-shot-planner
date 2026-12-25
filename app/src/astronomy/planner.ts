@@ -63,7 +63,7 @@ export interface NightReport {
   moonset: Date | null;
   moonrise: Date | null;
   moonFreeWindows: MoonFreeWindow[];
-  /** Minutes of moon-free astronomical darkness (headline number). */
+  /** Total minutes of moon-free astronomical darkness (headline number). */
   moonFreeMinutes: number;
   gc: GcVisibility;
 }
@@ -258,7 +258,7 @@ export function planNight(input: NightInput): NightReport {
         moonUpIntervals(input.latitude, input.longitude, darkness.start, darkness.end),
       )
     : [];
-  const moonFreeMinutes = Math.max(0, ...moonFree.map((w) => w.minutes));
+  const moonFreeMinutes = moonFree.reduce((sum, w) => sum + w.minutes, 0);
 
   return {
     darkness,

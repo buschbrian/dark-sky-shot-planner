@@ -3,71 +3,93 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Is this spot dark, legal, and clear tonight? Darkness, land access, and sky conditions for Milky Way photography in the Mountain West." />
+    <meta name="description" content="Where to shoot the night sky in the Mountain West: dark-sky places ranked by moonless dark hours, Milky Way core and clouds, with who manages the land." />
     <title>Dark-Sky Shot Planner</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body data-theme="dark">
-    <a class="skip-link" href="#answer">Skip to the answer</a>
+    <a class="skip-link" href="#main">Skip to the content</a>
     <header>
-      <h1>Dark-Sky Shot Planner</h1>
-      <p class="tagline">Is this spot dark, legal, and clear tonight?</p>
-      <p id="data-notice" class="notice" hidden></p>
-      <div class="controls-row">
-        <label for="theme-select">Theme</label>
-        <select id="theme-select">
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-          <option value="field">Field mode (red)</option>
-        </select>
+      <div class="title-row">
+        <h1>Dark-Sky Shot Planner</h1>
+        <div>
+          <label for="theme-select" class="visually-hidden">Theme</label>
+          <select id="theme-select">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="field">Field mode (red)</option>
+          </select>
+        </div>
       </div>
-    </header>
-
-    <main id="main">
-      <section aria-labelledby="entry-heading" class="panel">
-        <h2 id="entry-heading">Location &amp; night</h2>
-
-        <fieldset>
-          <legend>Location</legend>
-          <p class="hint">Search a place, click the map, or paste coordinates (lat, lon).</p>
-          <label for="coord-input">Coordinates</label>
+      <form id="place-form" class="place-form">
+        <div class="field grow">
+          <label for="coord-input">Place or coordinates</label>
           <input
             id="coord-input"
             type="text"
-            inputmode="decimal"
-            placeholder="38.53, -109.90"
+            list="place-options"
+            placeholder="Goblin Valley, Moab, or 38.53, -109.90"
             autocomplete="off"
             spellcheck="false"
           />
-          <button id="coord-apply" type="button">Use coordinates</button>
-          <p id="location-status" role="status" aria-live="polite"></p>
-        </fieldset>
-
-        <fieldset>
-          <legend>Night</legend>
-          <label for="date-input">Date of the evening</label>
+          <datalist id="place-options"></datalist>
+        </div>
+        <div class="field">
+          <label for="date-input" id="date-label">Starting</label>
           <input id="date-input" type="date" />
-        </fieldset>
+        </div>
+        <button id="coord-apply" type="submit">Check spot</button>
+      </form>
+      <p id="location-status" class="hint" role="status" aria-live="polite"></p>
+    </header>
 
-        <fieldset>
-          <legend>Map layers</legend>
+    <main id="main" tabindex="-1">
+      <section aria-labelledby="finder-heading" class="panel" id="finder-panel">
+        <h2 id="finder-heading" tabindex="-1">Where to shoot</h2>
+        <div class="controls-row">
+          <label for="nights-select">Compare
+            <select id="nights-select">
+              <option value="7">7 nights</option>
+              <option value="30">30 nights</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="weekends-only" /> Fri and Sat nights only</label>
+        </div>
+        <p id="finder-status" class="visually-hidden" role="status"></p>
+        <div id="finder"></div>
+      </section>
+
+      <section aria-labelledby="answer-heading" class="panel" id="answer-panel" hidden>
+        <p class="back"><a id="back-to-list" href="#">All places</a></p>
+        <h2 id="answer-heading" tabindex="-1">The answer</h2>
+        <p id="answer-date" class="answer-date"></p>
+        <div id="answer" aria-live="polite"></div>
+        <form id="save-form" class="save-form">
+          <div class="field" id="save-name-field">
+            <label for="save-name">Name this spot</label>
+            <input id="save-name" type="text" autocomplete="off" maxlength="60" />
+          </div>
+          <button id="save-button" type="submit" class="secondary">Save spot</button>
+          <p id="save-status" class="hint" role="status"></p>
+        </form>
+
+        <h3 id="events-heading">Sky events</h3>
+        <p id="sky-events-status" class="visually-hidden" role="status"></p>
+        <div id="sky-events"></div>
+      </section>
+
+      <section aria-labelledby="map-heading" class="panel map-panel">
+        <h2 id="map-heading">Map</h2>
+        <p class="hint">Select a point to check it. Everything here also works without the map.</p>
+        <p id="data-notice" class="notice" hidden></p>
+        <fieldset class="layers">
+          <legend class="visually-hidden">Map layers</legend>
           <label><input type="checkbox" id="layer-lp" value="lp" checked /> Light pollution</label>
           <label><input type="checkbox" id="layer-land" value="land" checked /> Land ownership</label>
           <label><input type="checkbox" id="layer-places" value="places" checked /> Dark-sky places</label>
         </fieldset>
-      </section>
-
-      <section aria-labelledby="answer-heading" class="panel" id="answer-panel">
-        <h2 id="answer-heading" tabindex="-1">The answer</h2>
-        <div id="answer" aria-live="polite">
-          <p class="placeholder">Enter a location to see moon-free darkness, land manager, Galactic Center visibility, and clouds.</p>
-        </div>
-
-        <h3 id="events-heading">Sky events</h3>
-        <p id="sky-events-status" class="visually-hidden" role="status"></p>
-        <div id="sky-events">
-          <p class="placeholder">Enter a location to see what else is happening in the sky within 30 days of this date.</p>
-        </div>
+        <ul id="land-key" class="land-key" aria-label="Land ownership colors"></ul>
+        <div id="map" role="application" aria-label="Map of light pollution and land ownership. Use the place box above instead if you do not use a mouse."></div>
       </section>
 
       <details class="panel" id="provenance-panel">
@@ -75,21 +97,17 @@
         <div id="provenance"><p class="placeholder">Loading source manifests…</p></div>
         <p class="disclaimer">
           Land ownership is a boundary dataset, not a permission system. We tell you who manages
-          the land and link to the agency — we never say you may camp there. Verify access rules
-          with the managing agency before you go.
+          the land; we never say you may camp there. Verify access rules with the managing agency
+          before you go.
         </p>
       </details>
-
-      <section aria-labelledby="map-heading" class="panel map-panel">
-        <h2 id="map-heading">Map <span class="hint">(optional — everything above works without it)</span></h2>
-        <div id="map" role="application" aria-label="Map of light pollution and land ownership. Use the coordinate fields above instead if you do not use a mouse."></div>
-      </section>
     </main>
 
     <footer>
       <p>
-        Light pollution: VIIRS VNP46A4 (CC0). Land managers: USGS PAD-US (public domain).
-        Forecasts: Open-Meteo. See <a href="#provenance-panel">provenance details</a>.
+        Light pollution: NASA VIIRS Black Marble (CC0). Land managers: USGS PAD-US (public domain).
+        Forecasts and town search: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). See
+        <a href="#provenance-panel">provenance details</a>.
       </p>
     </footer>
 

@@ -1,6 +1,16 @@
 import { Protocol } from "pmtiles";
-import { Map as MapLibreMap, addProtocol, setWorkerUrl } from "maplibre-gl";
+import {
+  Map as MapLibreMap,
+  Marker,
+  addProtocol,
+  setWorkerUrl,
+  type ExpressionSpecification,
+  type PointLike,
+} from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+
+import type { ManagerClassJson } from "../config";
 
 /**
  * The map is an enhancement, never the interface. It initializes lazily and
@@ -14,6 +24,7 @@ let map: MapLibreMap | null = null;
 export function initMap(
   container: HTMLElement,
   dataUrls: { lp?: string; land?: string; places?: string },
+  managers: readonly ManagerClassJson[],
 ): MapLibreMap {
   if (initialized && map) return map;
   const protocol = new Protocol();
@@ -43,7 +54,7 @@ export function initMap(
   map.on("load", () => {
     if (!map) return;
     if (dataUrls.lp) addLightPollution(map, dataUrls.lp);
-    if (dataUrls.land) addLandOwnership(map, dataUrls.land);
+    if (dataUrls.land) addLandOwnership(map, dataUrls.land, managers);
     if (dataUrls.places) addPlaces(map, dataUrls.places);
   });
 
@@ -65,7 +76,17 @@ function addLightPollution(m: MapLibreMap, url: string): void {
   });
 }
 
-function addLandOwnership(m: MapLibreMap, url: string): void {
+function addLandOwnership(
+  m: MapLibreMap,
+  url: string,
+  managers: readonly ManagerClassJson[],
+): void {
+  // Tiles carry the taxonomy key; its color lives in config.
+  const color = (
+    managers.length
+      ? ["match", ["get", "manager"], ...managers.flatMap((c) => [c.key, c.color]), "#555555"]
+      : ["literal", "#555555"]
+  ) as ExpressionSpecification;
   m.addSource("land", { type: "vector", url: `pmtiles://${url}` });
   m.addLayer(
     {
@@ -73,7 +94,7 @@ function addLandOwnership(m: MapLibreMap, url: string): void {
       type: "fill",
       source: "land",
       "source-layer": "padus",
-      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.25 },
+      paint: { "fill-color": color, "fill-opacity": 0.25 },
     },
     undefined,
   );
@@ -83,7 +104,7 @@ function addLandOwnership(m: MapLibreMap, url: string): void {
       type: "line",
       source: "land",
       "source-layer": "padus",
-      paint: { "line-color": ["get", "color"], "line-width": 1 },
+      paint: { "line-color": color, "line-width": 0.5 },
     },
     undefined,
   );
@@ -102,6 +123,35 @@ function addPlaces(m: MapLibreMap, url: string): void {
       "circle-stroke-width": 1,
     },
   });
+}
+
+/** Coordinates of the dark-sky place drawn under a click, if any. */
+export function placeAt(at: { x: number; y: number }): [number, number] | null {
+  if (!map?.getLayer("places-circle")) return null;
+  const box: [PointLike, PointLike] = [
+    [at.x - 8, at.y - 8],
+    [at.x + 8, at.y + 8],
+  ];
+  const [hit] = map.queryRenderedFeatures(box, { layers: ["places-circle"] });
+  return hit?.geometry.type === "Point" ? (hit.geometry.coordinates as [number, number]) : null;
+}
+
+let marker: Marker | null = null;
+
+/** Mark and centre the spot being answered; null clears it. */
+export function showSpot(spot: { latitude: number; longitude: number } | null): void {
+  if (!map) return;
+  if (!spot) {
+    marker?.remove();
+    marker = null;
+    return;
+  }
+  const at: [number, number] = [spot.longitude, spot.latitude];
+  const last = marker?.getLngLat();
+  if (last && last.lng === at[0] && last.lat === at[1]) return;
+  marker ??= new Marker({ color: "#ff5d73" });
+  marker.setLngLat(at).addTo(map);
+  map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), 7) });
 }
 
 export function setLayerVisible(layerId: string, visible: boolean): void {

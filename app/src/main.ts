@@ -3,32 +3,50 @@ import "../style.css";
 import { horizonFn, siteFor, type HorizonIndexJson } from "./astronomy/horizon";
 import { planNight, type NightReport } from "./astronomy/planner";
 import {
-  fetchCloudForecast,
+  MAX_FORECAST_DAYS,
   averageCloudCover,
+  fetchCloudForecasts,
   type CloudForecast,
 } from "./weather/openmeteo";
 import { freshnessOf, FRESHNESS_LABEL, type Freshness } from "./freshness";
 import { dataNoticeText } from "./datanotice";
+import { nightsFrom, rankPlaces, skyNight, type Place, type SkyNight } from "./finder/rank";
+import { geocode, matchPlace, parseCoordinates, type Point } from "./finder/search";
+import { loadSaved, sameSpot, storeSaved } from "./finder/saved";
+import { fetchLandRecords, landText } from "./land/padus";
 // Type-only: erased at build, so maplibre stays out of the entry chunk.
 import type * as MapViewModule from "./map/mapview";
 import { dataUrl } from "./paths";
-import { classifyRadiance, sampleRadiance, type LowResGrid } from "./radiance";
-import { parseUrlState, updateUrlState, type UrlState } from "./state/urlstate";
-import { renderAnswer, renderAnswerError } from "./ui/answer";
-import { buildSkyEvents, type SkyEventsResult } from "./events/agenda";
+import { glowLabel, sampleGlow, type SkyGlowGrid } from "./radiance";
+import { eveningOf, tonightIso } from "./state/tonight";
+import {
+  DEFAULT_NIGHTS,
+  parseUrlState,
+  serializeUrlState,
+  updateUrlState,
+  type UrlState,
+} from "./state/urlstate";
+import { clock, dateInZone, dateLabel, siteZone } from "./time/zone";
+import { renderAnswer, renderAnswerError, setAnswerRow } from "./ui/answer";
+import { renderFinder } from "./ui/finder";
+import { buildSkyEvents, formattersFor, type SkyEventsResult } from "./events/agenda";
 import { renderSkyEvents, renderSkyEventsMessage } from "./ui/skyevents";
 import type { AppConfigJson, DataStatusJson, ManifestJson } from "./config";
 
 interface AppData {
   /** null when config.json could not be fetched — the app degrades, it does not die. */
   config: AppConfigJson | null;
-  radianceGrid: LowResGrid | null;
-  lpYear: number | null;
+  glowGrid: SkyGlowGrid | null;
+  places: { name: string; latitude: number; longitude: number }[];
   manifests: Record<string, ManifestJson>;
   /** null when data-status.json is absent (a build that predates it). */
   dataStatus: DataStatusJson | null;
   /** null when horizons/index.json is absent: every spot keeps a flat horizon. */
   horizons: HorizonIndexJson | null;
+}
+
+interface PlacesGeoJson {
+  features: { geometry: { coordinates: [number, number] }; properties: { name: string } }[];
 }
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -41,23 +59,30 @@ const check = (id: string): HTMLInputElement => $(id);
 
 const LAYER_CHECKBOX_IDS = ["layer-lp", "layer-land", "layer-places"] as const;
 const LAYER_VALUES = ["lp", "land", "places"] as const;
+/** Used for "tonight" on the finder, and when config.json is missing. */
+const DEFAULT_BBOX = { west: -120, south: 31.3, east: -102, north: 49.1 };
+const DEFAULT_GC_MIN_ALTITUDE_DEG = 12;
 
 let appData: AppData | null = null;
+
+/** The spot being answered; null shows the trip finder. */
+let point: Point | null = null;
+/** The night asked for; null follows "tonight". */
+let chosenDate: string | null = null;
 
 /**
  * The map (maplibre-gl + pmtiles, most of the JS) is secondary (AGENTS.md
  * invariant 5), so it is a separate chunk loaded on demand by ensureMap():
- * when #map nears the viewport, a layer is toggled, or a location is set.
- * Null until that chunk has loaded; every map-touching path tolerates null.
+ * when #map nears the viewport or a layer is toggled. Null until that chunk
+ * has loaded; every map-touching path tolerates null.
  */
 type MapModule = typeof MapViewModule;
 let mapModule: MapModule | null = null;
 let mapLoading: Promise<MapModule | null> | null = null;
 
 /**
- * Sky events depend only on place, date and the reader's timezone (the evening
- * instant and every printed clock time do). Layer toggles and hash round-trips
- * re-run computeAndRender with the same inputs, so the sweep is memoised.
+ * Sky events depend only on place and date. Layer toggles and hash
+ * round-trips re-run render with the same inputs, so the sweep is memoised.
  */
 const SKY_EVENTS_CACHE_SIZE = 8;
 const skyEventsCache = new Map<string, SkyEventsResult>();
@@ -65,8 +90,9 @@ const skyEventsCache = new Map<string, SkyEventsResult>();
 let skyEventsShownKey: string | null = null;
 /** Bumped on every request so a superseded deferred sweep never paints. */
 let skyEventsRequest = 0;
-/** Bumped on every answer so a superseded cloud forecast never lands in a newer answer. */
-let answerRequest = 0;
+/** Bumped on every render so late weather or land data never lands in a newer view. */
+let viewRequest = 0;
+const skyNightCache = new Map<string, SkyNight>();
 
 async function fetchJson<T>(url: string): Promise<T | null> {
   try {
@@ -79,15 +105,15 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 }
 
 async function loadData(): Promise<AppData> {
-  // Every artifact is optional at load time. The astronomy — the headline
-  // number — is computed in the browser and must keep working even when the
-  // published data layers are missing, stale, or half-deployed.
-  // The six small artifacts are independent, so fetch them in parallel.
+  // Every artifact is optional at load time. The astronomy is computed in the
+  // browser and must keep working even when the published data layers are
+  // missing, stale, or half-deployed.
   const manifestDirs = ["light_pollution", "padus", "darksky_places"] as const;
-  const [config, dataStatus, horizons, manifestList] = await Promise.all([
+  const [config, dataStatus, horizons, places, manifestList] = await Promise.all([
     fetchJson<AppConfigJson>(dataUrl("config.json")),
     fetchJson<DataStatusJson>(dataUrl("data-status.json")),
     fetchJson<HorizonIndexJson>(dataUrl("horizons/index.json")),
+    fetchJson<PlacesGeoJson>(dataUrl("darksky_places/darksky-places.geojson")),
     Promise.all(
       manifestDirs.map((dir) => fetchJson<ManifestJson>(dataUrl(`${dir}/manifest.json`))),
     ),
@@ -98,16 +124,19 @@ async function loadData(): Promise<AppData> {
     // manifest missing: the provenance panel will say so
     if (manifest) manifests[dir] = manifest;
   }
-  // brightness row simply won't render when this is absent — and it must not
-  // render from a fixture either: a synthetic grid is not a sky-brightness
-  // reading, so a fixture build withholds the number rather than fake one.
-  const radianceGrid = isFixture(dataStatus, "light_pollution")
+  // A synthetic grid is not a sky-brightness reading, so a fixture build
+  // withholds city glow rather than fake it.
+  const glowGrid = isFixture(dataStatus, "light_pollution")
     ? null
-    : await fetchJson<LowResGrid>(dataUrl("light_pollution/radiance-grid-lowres.json"));
+    : await fetchJson<SkyGlowGrid>(dataUrl("light_pollution/skyglow-grid.json"));
   return {
     config,
-    radianceGrid,
-    lpYear: config?.radiance_mapping.source_year ?? null,
+    glowGrid,
+    places: (places?.features ?? []).map((f) => ({
+      name: f.properties.name,
+      latitude: f.geometry.coordinates[1],
+      longitude: f.geometry.coordinates[0],
+    })),
     manifests,
     dataStatus,
     horizons,
@@ -118,71 +147,209 @@ function isFixture(status: DataStatusJson | null, layerId: string): boolean {
   return status?.layers[layerId] === "fixture";
 }
 
+function gcMinAltitude(): number {
+  return appData?.config?.gc_min_useful_altitude_deg ?? DEFAULT_GC_MIN_ALTITUDE_DEG;
+}
+
+/** The middle of the covered area: it decides "tonight" when no spot is set. */
+function regionSite(): { latitude: number; longitude: number; zone: string } {
+  const { west, south, east, north } = appData?.config?.aoi.bbox ?? DEFAULT_BBOX;
+  const latitude = (south + north) / 2;
+  const longitude = (west + east) / 2;
+  return { latitude, longitude, zone: siteZone(latitude, longitude) };
+}
+
 function currentState(): UrlState {
-  let lat: number | null = null;
-  let lon: number | null = null;
-  const m = input("coord-input").value.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (m?.[1] && m[2]) {
-    lat = Number(m[1]);
-    lon = Number(m[2]);
-  }
-  const date = input("date-input").value || null;
-  const layers = LAYER_CHECKBOX_IDS.flatMap((id, i) =>
-    check(id).checked ? [LAYER_VALUES[i]!] : [],
-  );
   return {
-    lat,
-    lon,
-    date,
-    layers,
+    lat: point?.latitude ?? null,
+    lon: point?.longitude ?? null,
+    date: chosenDate,
+    layers: LAYER_CHECKBOX_IDS.flatMap((id, i) => (check(id).checked ? [LAYER_VALUES[i]!] : [])),
+    nights: Number($<HTMLSelectElement>("nights-select").value),
+    weekends: check("weekends-only").checked,
   };
 }
 
 function applyState(state: UrlState): void {
   if (state.lat !== null && state.lon !== null) {
+    const next = { latitude: state.lat, longitude: state.lon };
+    // A searched town keeps its name through its own hash change.
+    const name = point && sameSpot(point, next) ? point.name : null;
+    point = { ...next, name };
     input("coord-input").value = `${state.lat}, ${state.lon}`;
+  } else {
+    point = null;
+    input("coord-input").value = "";
   }
-  if (state.date) input("date-input").value = state.date;
-  else input("date-input").value = new Date().toISOString().slice(0, 10);
+  chosenDate = state.date;
+  $<HTMLSelectElement>("nights-select").value = String(state.nights ?? DEFAULT_NIGHTS);
+  check("weekends-only").checked = state.weekends ?? false;
   for (const [i, id] of LAYER_CHECKBOX_IDS.entries()) {
     check(id).checked = state.layers.includes(LAYER_VALUES[i]!);
   }
 }
 
-/** The local evening at 21:00 on `isoDate`, as a UTC Date. */
-function eveningUtcFor(isoDate: string): Date {
-  // Constructed in local time deliberately: "the night of the 22nd" is a
-  // local notion. The astronomy math works in UTC internally.
-  return new Date(`${isoDate}T21:00:00`);
+/** Saved spots first, so a saved name wins over the published one nearby. */
+function allPlaces(): Omit<Place, "glow">[] {
+  const saved = loadSaved().map((s) => ({ ...s, saved: true }));
+  const listed = (appData?.places ?? [])
+    .filter((p) => !saved.some((s) => sameSpot(s, p)))
+    .map((p) => ({ ...p, saved: false }));
+  return [...saved, ...listed];
 }
 
-async function computeAndRender(): Promise<void> {
-  const request = ++answerRequest;
-  const state = currentState();
-  updateUrlState(state);
-  syncLayers(state.layers);
+function glowAt(latitude: number, longitude: number): number | null {
+  return appData?.glowGrid ? sampleGlow(appData.glowGrid, latitude, longitude) : null;
+}
 
-  const answerEl = $("answer");
-  const eventsEl = $("sky-events");
-  if (state.lat === null || state.lon === null) {
-    renderAnswerError(answerEl, "Enter a location to see the answer.");
-    skyEventsRequest++;
-    skyEventsShownKey = null;
-    renderSkyEventsMessage(
-      eventsEl,
-      "Enter a location to see what else is happening in the sky within 30 days of this date.",
-    );
+/** Resolve what is typed in the place box, then show its answer. */
+async function applySearch(): Promise<void> {
+  const text = input("coord-input").value;
+  const status = $("location-status");
+  if (!text.trim()) {
+    if (point) showState({ ...currentState(), lat: null, lon: null });
+    else status.textContent = "Type a place, a town or coordinates first.";
     return;
   }
-  const dateIso = state.date ?? new Date().toISOString().slice(0, 10);
+  let found: Point | null = parseCoordinates(text) ?? matchPlace(text, allPlaces());
+  if (!found) {
+    status.textContent = `Looking for ${text.trim()}…`;
+    try {
+      found = await geocode(text, appData?.config?.aoi.bbox ?? DEFAULT_BBOX);
+    } catch {
+      status.textContent = "Place search is unavailable right now. Coordinates still work.";
+      return;
+    }
+    if (input("coord-input").value !== text) return; // typed something else meanwhile
+  }
+  if (!found) {
+    status.textContent = `No place called “${text.trim()}” found in the Mountain West. Try a nearby town, or coordinates.`;
+    return;
+  }
+  const latitude = round5(found.latitude);
+  const longitude = round5(found.longitude);
+  point = { latitude, longitude, name: found.name };
+  showState({ ...currentState(), lat: latitude, lon: longitude });
+}
 
-  const horizonSite = siteFor(appData?.horizons ?? null, state.lat, state.lon);
+const round5 = (v: number): number => Math.round(v * 1e5) / 1e5;
+
+/** Go to a state as a new history entry, so Back returns to the list. */
+function showState(state: UrlState): void {
+  const hash = serializeUrlState(state);
+  if (hash === (location.hash || "#")) {
+    applyState(state);
+    void render();
+  } else {
+    location.hash = hash; // hashchange applies and renders it
+  }
+}
+
+async function render(): Promise<void> {
+  const request = ++viewRequest;
+  const state = currentState();
+  updateUrlState(state);
+  syncMap(state.layers);
+  $("finder-panel").hidden = point !== null;
+  $("answer-panel").hidden = point === null;
+  if (point) await renderSpot(point, request);
+  else await renderFinderView(request);
+}
+
+// ---------------------------------------------------------------- trip finder
+
+async function renderFinderView(request: number): Promise<void> {
+  $("location-status").textContent = "";
+  $("date-label").textContent = "Starting";
+  const start = chosenDate ?? tonightIso(new Date(), regionSite());
+  input("date-input").value = start;
+  const state = currentState();
+  const nights = nightsFrom(start, state.nights ?? DEFAULT_NIGHTS, state.weekends ?? false);
+  const el = $("finder");
+  const status = $("finder-status");
+  const places = allPlaces().map((p): Place => ({ ...p, glow: glowAt(p.latitude, p.longitude) }));
+  if (places.length === 0) {
+    el.textContent = "The list of places could not be loaded. Search for a spot above instead.";
+    return;
+  }
+  if (!el.hasChildNodes()) el.textContent = "Comparing places…";
+
+  const daysAhead =
+    (Date.parse(nights[nights.length - 1]!) - Date.parse(dateInZone(new Date(), "UTC"))) / 86_400_000;
+  // Cloud skill fades quickly, so a month-long comparison is ranked on the sky alone.
+  const wantsClouds = state.nights === DEFAULT_NIGHTS && daysAhead + 2 <= MAX_FORECAST_DAYS;
+  const forecastsPending: Promise<CloudForecast[] | null> = wantsClouds
+    ? fetchCloudForecasts(places).catch(() => null)
+    : Promise.resolve(null);
+
+  const skies: SkyNight[][] = [];
+  for (const place of places) {
+    skies.push(nights.map((date) => cachedSkyNight(place, date)));
+    await new Promise((resolve) => setTimeout(resolve, 0)); // keep the page responsive
+    if (request !== viewRequest) return;
+  }
+  const forecasts = await forecastsPending;
+  if (request !== viewRequest) return;
+
+  const ranking = rankPlaces(
+    places.map((place, i) => ({ place, nights: skies[i]!, forecast: forecasts?.[i] ?? null })),
+    appData?.config?.sky_glow.noticeable_index ?? Infinity,
+  );
+  const config = appData?.config ?? null;
+  const fetchedAt = forecasts?.[0]?.fetchedAt;
+  renderFinder(el, {
+    ranking,
+    href: (place, date) =>
+      serializeUrlState({ ...state, lat: place.latitude, lon: place.longitude, date }),
+    glowLabel: (glow) => (config ? glowLabel(glow, config) : ""),
+    forecastNote: ranking.usesClouds
+      ? `Clouds: Open-Meteo, fetched ${clock(fetchedAt!, regionSite().zone)}.`
+      : wantsClouds
+        ? "The cloud forecast is unavailable right now, so clouds are not counted."
+        : "Clouds are not counted: this range runs past a useful forecast.",
+  });
+  status.textContent = `Compared ${places.length} places over ${nights.length} night${nights.length === 1 ? "" : "s"}.`;
+}
+
+function cachedSkyNight(place: Place, date: string): SkyNight {
+  const key = `${place.latitude},${place.longitude},${date}`;
+  let night = skyNightCache.get(key);
+  if (!night) {
+    night = skyNight(place.latitude, place.longitude, date, gcMinAltitude());
+    skyNightCache.set(key, night);
+  }
+  return night;
+}
+
+// ---------------------------------------------------------------- one spot
+
+async function renderSpot(spot: Point, request: number): Promise<void> {
+  const { latitude, longitude } = spot;
+  const answerEl = $("answer");
+  const zone = siteZone(latitude, longitude);
+  const date = chosenDate ?? tonightIso(new Date(), { latitude, longitude, zone });
+  $("date-label").textContent = "Night of";
+  input("date-input").value = date;
+
+  const known = allPlaces().find((p) => sameSpot(p, spot));
+  const coordinates = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+  const name = known?.name ?? spot.name;
+  $("answer-heading").textContent = name ?? coordinates;
+  $("location-status").textContent = `Planning ${coordinates} on ${date}.`;
+  $<HTMLAnchorElement>("back-to-list").href = serializeUrlState({
+    ...currentState(),
+    lat: null,
+    lon: null,
+  });
+  renderSaveControl(spot, name, known?.saved ?? false);
+
+  const horizonSite = siteFor(appData?.horizons ?? null, latitude, longitude);
   let report: NightReport;
   try {
     report = planNight({
-      latitude: state.lat,
-      longitude: state.lon,
-      eveningUtc: eveningUtcFor(dateIso),
+      latitude,
+      longitude,
+      eveningUtc: eveningOf(date, zone),
       ...(horizonSite ? { horizon: horizonFn(horizonSite) } : {}),
     });
   } catch (err) {
@@ -190,45 +357,116 @@ async function computeAndRender(): Promise<void> {
     return;
   }
 
-  const landManager = lookupLandManager(state.lat, state.lon);
-  // Without the radiance mapping from config.json a raw radiance number cannot
-  // be labelled honestly, so we withhold the row rather than guess at a class.
-  const radiance =
-    appData?.radianceGrid != null && appData.config != null
-      ? sampleRadiance(appData.radianceGrid, state.lat, state.lon)
-      : null;
-
+  const glow = glowAt(latitude, longitude);
+  $("answer-date").textContent = dateLabel(date);
   renderAnswer(answerEl, {
     report,
-    lat: state.lat,
-    lon: state.lon,
-    gcMinAltDeg: appData?.config?.gc_min_useful_altitude_deg ?? 12,
-    radianceAtPoint: {
-      value: radiance,
-      year: appData?.lpYear ?? 0,
-      label:
-        radiance !== null && appData?.config
-          ? classifyRadiance(radiance, appData.config)
-          : "unknown",
-    },
-    landManager,
-    cloudPct: null,
-    cloudAttribution: null,
+    lat: latitude,
+    lon: longitude,
+    zone,
+    gcMinAltDeg: gcMinAltitude(),
+    glow:
+      glow !== null && appData?.config && appData.glowGrid
+        ? { label: glowLabel(glow, appData.config), year: appData.glowGrid.source_year }
+        : null,
     horizonSite,
   });
 
-  // A location is set: the land-manager lookup needs the map, so load it now
-  // (after the answer above is on screen; it never waits for the map).
-  void ensureMap();
-
-  $("location-status").textContent = `Planning ${state.lat.toFixed(4)}, ${state.lon.toFixed(4)} on ${dateIso}.`;
-
-  // Weather is fetched on demand and updates the answer when it arrives.
-  void fetchWeatherAndUpdate(state.lat, state.lon, report, request);
+  void fillClouds(answerEl, spot, report, zone, request);
+  void fillLand(answerEl, spot, request);
 
   // The ±30-day sweep is 0.1–0.4 s of ephemeris; it is deferred until the
   // answer above has painted, so the number the user came for never waits.
-  await updateSkyEvents(eventsEl, state.lat, state.lon, dateIso);
+  await updateSkyEvents($("sky-events"), latitude, longitude, date, zone);
+}
+
+async function fillClouds(
+  answerEl: HTMLElement,
+  spot: Point,
+  report: NightReport,
+  zone: string,
+  request: number,
+): Promise<void> {
+  if (!report.moonFreeWindows.length) {
+    setAnswerRow(answerEl, "clouds", "Not checked: there are no moon-free dark hours to cover.");
+    return;
+  }
+  let text: string;
+  try {
+    const [forecast] = await fetchCloudForecasts([spot]);
+    const pct = averageCloudCover(forecast!, report.moonFreeWindows);
+    text =
+      pct === null
+        ? `No forecast for this night. Forecasts reach about ${MAX_FORECAST_DAYS} days ahead.`
+        : `${pct}% on average over the moon-free hours (Open-Meteo, fetched ${clock(forecast!.fetchedAt, zone)})`;
+  } catch {
+    text = "The forecast is unavailable right now.";
+  }
+  if (request === viewRequest) setAnswerRow(answerEl, "clouds", text);
+}
+
+async function fillLand(answerEl: HTMLElement, spot: Point, request: number): Promise<void> {
+  let text = "The land record is unavailable right now. Check who manages this spot before you go.";
+  try {
+    if (appData?.config) {
+      text = landText(
+        await fetchLandRecords(spot.latitude, spot.longitude, appData.config.manager_codes),
+      );
+    }
+  } catch {
+    // keep the message above
+  }
+  if (request === viewRequest) setAnswerRow(answerEl, "land", text);
+}
+
+function renderSaveControl(spot: Point, name: string | null, saved: boolean): void {
+  const form = $<HTMLFormElement>("save-form");
+  const nameInput = input("save-name");
+  const button = $<HTMLButtonElement>("save-button");
+  $("save-name-field").hidden = saved;
+  nameInput.value = name ?? "";
+  button.textContent = saved ? "Remove from saved spots" : "Save spot";
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const others = loadSaved().filter((s) => !sameSpot(s, spot));
+    const label = nameInput.value.trim() || `${spot.latitude}, ${spot.longitude}`;
+    const next = saved
+      ? others
+      : [...others, { name: label, latitude: spot.latitude, longitude: spot.longitude }];
+    const stored = storeSaved(next);
+    $("save-status").textContent = !stored
+      ? "This browser would not store the spot."
+      : saved
+        ? "Removed."
+        : "Saved in this browser. It is now ranked with the other places.";
+    if (!stored) return;
+    renderPlaceOptions();
+    if (!saved) $("answer-heading").textContent = label;
+    renderSaveControl(spot, saved ? name : label, !saved);
+  };
+}
+
+function renderLandKey(): void {
+  $("land-key").replaceChildren(
+    ...(appData?.config?.manager_taxonomy ?? []).map((c) => {
+      const li = document.createElement("li");
+      const swatch = document.createElement("span");
+      swatch.style.background = c.color;
+      li.append(swatch, c.label);
+      return li;
+    }),
+  );
+}
+
+/** Suggestions for the place box. */
+function renderPlaceOptions(): void {
+  $("place-options").replaceChildren(
+    ...allPlaces().map((p) => {
+      const option = document.createElement("option");
+      option.value = p.name;
+      return option;
+    }),
+  );
 }
 
 async function updateSkyEvents(
@@ -236,9 +474,9 @@ async function updateSkyEvents(
   lat: number,
   lon: number,
   dateIso: string,
+  zone: string,
 ): Promise<void> {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const key = `${lat},${lon},${dateIso},${tz}`;
+  const key = `${lat},${lon},${dateIso}`;
   // Same list already showing (a layer toggle): leave it, and do not
   // re-announce it.
   if (key === skyEventsShownKey) return;
@@ -252,7 +490,9 @@ async function updateSkyEvents(
     await afterPaint();
     if (request !== skyEventsRequest) return;
     try {
-      result = buildSkyEvents({ latitude: lat, longitude: lon }, eveningUtcFor(dateIso));
+      result = buildSkyEvents({ latitude: lat, longitude: lon }, eveningOf(dateIso, zone), {
+        formatters: formattersFor(zone),
+      });
     } catch (err) {
       renderSkyEventsMessage(eventsEl, `Sky events unavailable: ${String(err)}`, status);
       return;
@@ -263,7 +503,7 @@ async function updateSkyEvents(
     }
   }
   if (request !== skyEventsRequest) return;
-  renderSkyEvents(eventsEl, result, status);
+  renderSkyEvents(eventsEl, result, zone, status);
   skyEventsShownKey = key;
 }
 
@@ -285,64 +525,12 @@ function afterPaint(): Promise<void> {
   });
 }
 
-async function fetchWeatherAndUpdate(
-  lat: number,
-  lon: number,
-  report: NightReport,
-  request: number,
-): Promise<void> {
-  if (!report.moonFreeWindows.length) return;
-  let forecast: CloudForecast;
-  try {
-    forecast = await fetchCloudForecast(lat, lon);
-  } catch {
-    if (request !== answerRequest) return;
-    const status = $("location-status");
-    status.textContent += " Cloud forecast unavailable right now.";
-    return;
-  }
-  // A newer location or date has been answered since this fetch began.
-  if (request !== answerRequest) return;
-  const pct = averageCloudCover(forecast, report.moonFreeWindows);
-  if (pct === null) return;
-  const dd = document.createElement("dd");
-  dd.textContent = `${pct}% average over the moon-free window — ${forecast.attribution}`;
-  const dt = document.createElement("dt");
-  dt.textContent = "Cloud cover forecast";
-  document.querySelector(".answer-grid")?.append(dt, dd);
-}
+// ---------------------------------------------------------------- map
 
-function lookupLandManager(
-  lat: number,
-  lon: number,
-): { label: string; agencyUrl: string | null } | null {
-  const map = mapModule?.getMap() ?? null;
-  if (!map || !map.getLayer("land-fill") || !appData?.config) return null;
-  // Sample PAD-US polygons are not a land manager; never name one from them.
-  if (isFixture(appData.dataStatus, "land_ownership")) return null;
-  const pt = map.project([lon, lat]);
-  const features = map.queryRenderedFeatures([pt.x, pt.y], { layers: ["land-fill"] });
-  const key = features[0]?.properties?.manager as string | undefined;
-  if (!key) return null;
-  const cls = appData.config.manager_taxonomy.find((c) => c.key === key);
-  return cls ? { label: cls.label, agencyUrl: agencyUrl(key) } : null;
-}
-
-const AGENCY_URLS: Record<string, string> = {
-  federal_blm: "https://www.blm.gov/visit",
-  federal_usfs: "https://www.fs.usda.gov/recreate",
-  federal_nps: "https://www.nps.gov/planyourvisit/",
-  federal_other: "https://www.usa.gov/federal-agencies",
-  state: "https://www.recreation.gov/",
-};
-
-function agencyUrl(key: string): string | null {
-  return AGENCY_URLS[key] ?? null;
-}
-
-function syncLayers(layers: string[]): void {
+function syncMap(layers: string[]): void {
   if (!mapModule) return; // applied on the map's load event instead
   for (const id of LAYER_VALUES) mapModule.setLayerVisible(id, layers.includes(id));
+  mapModule.showSpot(point);
 }
 
 /**
@@ -352,18 +540,22 @@ function syncLayers(layers: string[]): void {
 function ensureMap(): Promise<MapModule | null> {
   mapLoading ??= import("./map/mapview")
     .then((mod) => {
-      const map = mod.initMap($("map"), {
-        lp: dataUrl("light_pollution/light-pollution.pmtiles"),
-        land: dataUrl("padus/padus.pmtiles"),
-        places: dataUrl("darksky_places/darksky-places.geojson"),
-      });
+      const map = mod.initMap(
+        $("map"),
+        {
+          lp: dataUrl("light_pollution/light-pollution.pmtiles"),
+          land: dataUrl("padus/padus.pmtiles"),
+          places: dataUrl("darksky_places/darksky-places.geojson"),
+        },
+        appData?.config?.manager_taxonomy ?? [],
+      );
       map.on("click", (e) => {
-        input("coord-input").value = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
-        void computeAndRender();
+        const [longitude, latitude] = mod.placeAt(e.point) ?? [e.lngLat.lng, e.lngLat.lat];
+        showState({ ...currentState(), lat: round5(latitude), lon: round5(longitude) });
       });
-      // Registered after initMap's own load handler, so the layers exist.
-      map.once("load", () => syncLayers(currentState().layers));
       mapModule = mod;
+      // Registered after initMap's own load handler, so the layers exist.
+      map.once("load", () => syncMap(currentState().layers));
       return mod;
     })
     .catch((err: unknown) => {
@@ -488,25 +680,46 @@ async function boot(): Promise<void> {
   applyState(parseUrlState(location.hash));
   renderProvenance();
   renderDataNotice();
+  renderPlaceOptions();
+  renderLandKey();
 
-  $("coord-apply").addEventListener("click", computeAndRender);
-  $("coord-input").addEventListener("change", computeAndRender);
-  $("date-input").addEventListener("change", computeAndRender);
+  $("place-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    void applySearch();
+  });
+  $("date-input").addEventListener("change", () => {
+    chosenDate = input("date-input").value || null;
+    void render();
+  });
+  for (const id of ["nights-select", "weekends-only"]) {
+    $(id).addEventListener("change", () => void render());
+  }
   for (const id of LAYER_CHECKBOX_IDS) {
     check(id).addEventListener("change", () => {
       void ensureMap();
-      void computeAndRender();
+      const state = currentState();
+      updateUrlState(state);
+      syncMap(state.layers);
     });
   }
 
-  loadMapWhenNear($("map"));
-
   window.addEventListener("hashchange", () => {
+    // In-page links ("#main", "#provenance-panel") are not app state.
+    if (location.hash && !location.hash.includes("=")) return;
+    const wasOnList = point === null || !$("finder-panel").hidden;
     applyState(parseUrlState(location.hash));
-    void computeAndRender();
+    void render();
+    if (wasOnList !== (point === null)) {
+      // A different view: start reading it from its heading.
+      window.scrollTo(0, 0);
+      $(point ? "answer-heading" : "finder-heading").focus({ preventScroll: true });
+    }
   });
 
-  await computeAndRender();
+  await render();
+  // After the first render: until the list has filled in, the map sits near
+  // the top of the page and would load for everyone.
+  loadMapWhenNear($("map"));
 }
 
 void boot();
