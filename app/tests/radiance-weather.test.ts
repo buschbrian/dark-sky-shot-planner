@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { averageCloudCover, type CloudForecast } from "../src/weather/openmeteo";
-import { classifyRadiance, sampleRadiance, type LowResGrid } from "../src/radiance";
-import type { AppConfigJson } from "../src/config";
+import { glowLabel, sampleGlow, type SkyGlowGrid } from "../src/radiance";
 
-const grid: LowResGrid = {
-  step_deg: 1,
+const grid: SkyGlowGrid = {
+  source_year: 2025,
   west: -112,
   south: 38,
   east: -110,
@@ -17,43 +16,41 @@ const grid: LowResGrid = {
   ],
 };
 
-describe("sampleRadiance", () => {
+describe("sampleGlow", () => {
   it("returns null outside the grid", () => {
-    expect(sampleRadiance(grid, 41, -111)).toBeNull();
-    expect(sampleRadiance(grid, 39, -113)).toBeNull();
+    expect(sampleGlow(grid, 41, -111)).toBeNull();
+    expect(sampleGlow(grid, 39, -113)).toBeNull();
   });
 
   it("samples the nearest cell", () => {
-    expect(sampleRadiance(grid, 39.9, -111.9)).toBe(80);
-    expect(sampleRadiance(grid, 38.1, -110.1)).toBe(2);
+    expect(sampleGlow(grid, 39.9, -111.9)).toBe(80);
+    expect(sampleGlow(grid, 38.1, -110.1)).toBe(2);
   });
 });
 
-const config = {
-  radiance_mapping: {
-    source: "x",
-    source_year: 2024,
-    unit: "nW",
-    breakpoints: [
-      { radiance: 0, color: "#000", label: "Pristine" },
-      { radiance: 5, color: "#333", label: "Dark" },
-      { radiance: 50, color: "#666", label: "Bright" },
-    ],
-  },
-} as unknown as AppConfigJson;
+describe("glowLabel", () => {
+  const config = {
+    sky_glow: {
+      noticeable_index: 1,
+      breakpoints: [
+        { index: 0, label: "Very dark" },
+        { index: 1, label: "Some city glow" },
+        { index: 40, label: "City sky" },
+      ],
+    },
+  };
 
-describe("classifyRadiance", () => {
-  it("uses the same breakpoints as the legend", () => {
-    expect(classifyRadiance(0, config)).toBe("Pristine");
-    expect(classifyRadiance(4.99, config)).toBe("Pristine");
-    expect(classifyRadiance(5, config)).toBe("Dark");
-    expect(classifyRadiance(1000, config)).toBe("Bright");
+  it("takes the highest breakpoint reached", () => {
+    expect(glowLabel(0, config)).toBe("Very dark");
+    expect(glowLabel(0.99, config)).toBe("Very dark");
+    expect(glowLabel(1, config)).toBe("Some city glow");
+    expect(glowLabel(900, config)).toBe("City sky");
   });
 });
 
 describe("averageCloudCover", () => {
   const forecast: CloudForecast = {
-    attribution: "test",
+    fetchedAt: new Date(0),
     hourly: [
       { timeUtc: "2026-08-22T03:00:00", cloudCover: 10 },
       { timeUtc: "2026-08-22T04:00:00", cloudCover: 30 },
@@ -71,7 +68,7 @@ describe("averageCloudCover", () => {
 
   it("averages over every moon-free window and skips the moonlit gap between them", () => {
     const split: CloudForecast = {
-      attribution: "test",
+      fetchedAt: new Date(0),
       hourly: [
         { timeUtc: "2026-08-22T03:00:00", cloudCover: 0 },
         { timeUtc: "2026-08-22T04:00:00", cloudCover: 100 }, // moon up: not part of the answer
@@ -87,6 +84,22 @@ describe("averageCloudCover", () => {
 
   it("gives a window shorter than an hour its nearest hour", () => {
     expect(averageCloudCover(forecast, [win("2026-08-22T03:50:00Z", "2026-08-22T04:10:00Z")])).toBe(30);
+  });
+
+  it("does not count a missing hour as clear sky", () => {
+    const gap: CloudForecast = {
+      fetchedAt: new Date(0),
+      hourly: [
+        { timeUtc: "2026-08-22T03:00:00", cloudCover: 80 },
+        { timeUtc: "2026-08-22T04:00:00", cloudCover: null },
+        { timeUtc: "2026-08-22T05:00:00", cloudCover: 80 },
+      ],
+    };
+    expect(averageCloudCover(gap, [win("2026-08-22T03:00:00Z", "2026-08-22T05:00:00Z")])).toBeNull();
+    // The forecast stops partway through the night.
+    expect(
+      averageCloudCover(forecast, [win("2026-08-22T03:00:00Z", "2026-08-22T09:00:00Z")]),
+    ).toBeNull();
   });
 
   it("returns null when data does not cover the window", () => {

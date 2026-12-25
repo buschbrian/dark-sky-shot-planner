@@ -15,7 +15,14 @@ export interface UrlState {
   /** ISO date of the local evening being planned. */
   date: string | null;
   layers: string[];
+  /** Trip finder: how many nights to compare from `date`. */
+  nights?: number;
+  /** Trip finder: Friday and Saturday nights only. */
+  weekends?: boolean;
 }
+
+export const DEFAULT_NIGHTS = 7;
+export const NIGHT_RANGES: readonly number[] = [7, 30];
 
 /** Every layer, in display order: also the default when the hash names none. */
 export const DEFAULT_LAYERS: readonly string[] = ["lp", "land", "places"];
@@ -29,7 +36,9 @@ export function parseUrlState(hash: string): UrlState {
   const named = new Set((layersRaw ?? "").split(",").map((s) => s.trim()));
   // Canonical order, so the same set always serializes the same way.
   const layers = layersRaw === null ? [...DEFAULT_LAYERS] : DEFAULT_LAYERS.filter((id) => named.has(id));
-  return { lat, lon, date, layers };
+  const nightsRaw = Number(params.get("nights"));
+  const nights = NIGHT_RANGES.includes(nightsRaw) ? nightsRaw : DEFAULT_NIGHTS;
+  return { lat, lon, date, layers, nights, weekends: params.get("weekends") === "1" };
 }
 
 function numOrNull(raw: string | null, min: number, max: number): number | null {
@@ -54,6 +63,8 @@ export function serializeUrlState(state: UrlState): string {
   if (state.date) params.set("date", state.date);
   const layers = DEFAULT_LAYERS.filter((id) => state.layers.includes(id));
   if (layers.length !== DEFAULT_LAYERS.length) params.set("layers", layers.join(","));
+  if (state.nights && state.nights !== DEFAULT_NIGHTS) params.set("nights", String(state.nights));
+  if (state.weekends) params.set("weekends", "1");
   const s = params.toString();
   return s ? `#${s}` : "#";
 }

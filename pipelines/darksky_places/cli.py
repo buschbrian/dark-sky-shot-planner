@@ -36,7 +36,8 @@ def build(csv_path: Path, out_dir: Path) -> None:
         source_url="https://darksky.org/places/",
         license="Factual list; curated by hand with per-row sources",
         license_url="https://darksky.org/places/",
-        publication_date=None,
+        # The oldest check date: the list is only as fresh as its stalest row.
+        publication_date=min(p.verified_on for p in places),
         artifacts=[
             Artifact(
                 path=geojson_path.name,

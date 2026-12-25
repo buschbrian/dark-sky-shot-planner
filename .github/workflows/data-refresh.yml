@@ -41,6 +41,15 @@ jobs:
             --grid /tmp/stage/lp/staged-grid.json \
             --out data/out/light_pollution
 
+      # Public USGS service, no credential. PAD-US 4.1 was published 2025-03-31;
+      # change the date when USGS moves the service to a newer version.
+      - name: Fetch and build land ownership
+        id: land
+        continue-on-error: true
+        run: |
+          uv run python -m pipelines.padus.cli --fetch \
+            --publication-date 2025-03-31 --out data/out/padus
+
       - name: Build dark-sky places (offline)
         run: |
           uv run python -m pipelines.darksky_places.cli build \
@@ -52,7 +61,7 @@ jobs:
         run: uv run python -m pipelines.shared.cli --out data/out
 
       - name: Report failures as issues
-        if: steps.lp.outcome == 'failure'
+        if: steps.lp.outcome == 'failure' || steps.land.outcome == 'failure'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |

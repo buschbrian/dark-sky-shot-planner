@@ -4,6 +4,7 @@ import {
   darknessWindow,
   gcAltitude,
   gcVisibility,
+  moonFreeWindows,
   moonIllumination,
   moonUpIntervals,
   planNight,
@@ -109,6 +110,12 @@ describe("moon-free darkness intersection", () => {
     });
     const total = report.moonFreeWindows.reduce((acc, w) => acc + w.minutes, 0);
     expect(report.moonFreeMinutes).toBe(total || 0);
+  });
+
+  it("adds up both sides of a night the moon splits", () => {
+    const dark = { start: new Date("2026-10-01T03:00:00Z"), end: new Date("2026-10-01T11:00:00Z") };
+    const moon = { start: new Date("2026-10-01T05:00:00Z"), end: new Date("2026-10-01T08:00:00Z") };
+    expect(moonFreeWindows(dark, [moon]).map((w) => w.minutes)).toEqual([120, 180]);
   });
 
   it("pure new-moon mid-winter night is nearly fully moon-free", () => {

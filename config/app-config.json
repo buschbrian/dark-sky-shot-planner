@@ -59,14 +59,61 @@
       { "radiance": 60.0, "color": "#ffffff", "label": "Urban core" }
     ]
   },
+  "sky_glow": {
+    "noticeable_index": 1.0,
+    "breakpoints": [
+      { "index": 0.0, "label": "Very dark" },
+      { "index": 0.15, "label": "Dark" },
+      { "index": 1.0, "label": "Some city glow" },
+      { "index": 5.0, "label": "Bright" },
+      { "index": 40.0, "label": "City sky" }
+    ]
+  },
   "manager_taxonomy": [
     { "key": "federal_blm", "label": "Federal – BLM", "color": "#f4c266" },
     { "key": "federal_usfs", "label": "Federal – USFS", "color": "#7bbf85" },
     { "key": "federal_nps", "label": "Federal – NPS", "color": "#c76b98" },
     { "key": "federal_other", "label": "Federal – other", "color": "#a08fc4" },
     { "key": "state", "label": "State", "color": "#6fb3c0" },
+    { "key": "local", "label": "Local government", "color": "#d3d36b" },
     { "key": "tribal", "label": "Tribal", "color": "#c98a5e" },
     { "key": "private", "label": "Private / undetermined", "color": "#8a8a8a" },
     { "key": "unknown", "label": "Unknown", "color": "#555555" }
-  ]
+  ],
+  "manager_codes": {
+    "BLM": { "name": "Bureau of Land Management", "class": "federal_blm" },
+    "USFS": { "name": "US Forest Service", "class": "federal_usfs" },
+    "NPS": { "name": "National Park Service", "class": "federal_nps" },
+    "FWS": { "name": "US Fish and Wildlife Service", "class": "federal_other" },
+    "USBR": { "name": "Bureau of Reclamation", "class": "federal_other" },
+    "DOD": { "name": "Department of Defense", "class": "federal_other" },
+    "USACE": { "name": "Army Corps of Engineers", "class": "federal_other" },
+    "DOE": { "name": "Department of Energy", "class": "federal_other" },
+    "ARS": { "name": "Agricultural Research Service", "class": "federal_other" },
+    "NRCS": { "name": "Natural Resources Conservation Service", "class": "federal_other" },
+    "NOAA": { "name": "National Oceanic and Atmospheric Administration", "class": "federal_other" },
+    "BPA": { "name": "Bonneville Power Administration", "class": "federal_other" },
+    "TVA": { "name": "Tennessee Valley Authority", "class": "federal_other" },
+    "BOEM": { "name": "Bureau of Ocean Energy Management", "class": "federal_other" },
+    "OTHF": { "name": "Other federal land", "class": "federal_other" },
+    "BIA": { "name": "Bureau of Indian Affairs", "class": "tribal" },
+    "TRIB": { "name": "Tribal land", "class": "tribal" },
+    "SPR": { "name": "State parks", "class": "state" },
+    "SDC": { "name": "State conservation department", "class": "state" },
+    "SLB": { "name": "State trust lands", "class": "state" },
+    "SFW": { "name": "State fish and wildlife", "class": "state" },
+    "SDNR": { "name": "State natural resources department", "class": "state" },
+    "SDOL": { "name": "State lands department", "class": "state" },
+    "OTHS": { "name": "Other state land", "class": "state" },
+    "REG": { "name": "Regional agency", "class": "local" },
+    "RWD": { "name": "Regional water district", "class": "local" },
+    "CITY": { "name": "City land", "class": "local" },
+    "CNTY": { "name": "County land", "class": "local" },
+    "UNKL": { "name": "Local government", "class": "local" },
+    "NGO": { "name": "Conservation group", "class": "private" },
+    "PVT": { "name": "Private", "class": "private" },
+    "JNT": { "name": "Joint management", "class": "unknown" },
+    "OTHR": { "name": "Other", "class": "unknown" },
+    "UNK": { "name": "Unknown manager", "class": "unknown" }
+  }
 }

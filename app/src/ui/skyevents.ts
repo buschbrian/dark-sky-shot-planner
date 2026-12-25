@@ -14,14 +14,7 @@
  */
 
 import { provenanceLabel, type SkyEventItem, type SkyEventsResult } from "../events/agenda";
-
-const dayFmt = new Intl.DateTimeFormat([], { month: "short", day: "numeric" });
-const dayTimeFmt = new Intl.DateTimeFormat([], {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+import { clock } from "../time/zone";
 
 const CATEGORY_LABEL: Record<SkyEventItem["category"], string> = {
   moon: "Moon",
@@ -34,14 +27,16 @@ const CATEGORY_LABEL: Record<SkyEventItem["category"], string> = {
 };
 
 /** Events spanning nights are dated, not timed: a range has no useful clock. */
-function whenText(item: SkyEventItem): string {
-  if (item.until) return `${dayFmt.format(item.at)} – ${dayFmt.format(item.until)}`;
-  return dayTimeFmt.format(item.at);
+function whenText(item: SkyEventItem, zone: string): string {
+  const day = new Intl.DateTimeFormat([], { timeZone: zone, month: "short", day: "numeric" });
+  if (item.until) return `${day.format(item.at)} – ${day.format(item.until)}`;
+  return `${day.format(item.at)}, ${clock(item.at, zone)}`;
 }
 
 export function renderSkyEvents(
   el: HTMLElement,
   result: SkyEventsResult,
+  zone: string,
   status?: HTMLElement,
 ): void {
   el.replaceChildren();
@@ -65,7 +60,7 @@ export function renderSkyEvents(
   } else {
     const list = document.createElement("ul");
     list.className = "event-list";
-    for (const item of result.items) list.append(eventRow(item));
+    for (const item of result.items) list.append(eventRow(item, zone));
     el.append(list);
   }
 
@@ -81,14 +76,14 @@ export function renderSkyEvents(
   }
 }
 
-function eventRow(item: SkyEventItem): HTMLElement {
+function eventRow(item: SkyEventItem, zone: string): HTMLElement {
   const li = document.createElement("li");
 
   const head = document.createElement("p");
   head.className = "event-head";
   const when = document.createElement("span");
   when.className = "event-when";
-  when.textContent = whenText(item);
+  when.textContent = whenText(item, zone);
   const name = document.createElement("strong");
   name.textContent = item.title;
   const kind = document.createElement("span");

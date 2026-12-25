@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class BoundingBox(BaseModel):
@@ -82,17 +82,40 @@ class ManagerClass(BaseModel):
     color: str
 
 
+class ManagerCode(BaseModel):
+    """What one coded PAD-US ``Mang_Name`` means, and its taxonomy class."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str
+    class_key: str = Field(alias="class")
+
+
+class SkyGlowBreakpoint(BaseModel):
+    index: float
+    label: str
+
+
+class SkyGlow(BaseModel):
+    """Labels for the modelled glow index (pipelines/light_pollution/skyglow.py)."""
+
+    noticeable_index: float
+    breakpoints: list[SkyGlowBreakpoint]
+
+
 class AppConfig(BaseModel):
     version: int
     aoi: Aoi
     gc_min_useful_altitude_deg: float
     freshness_days: dict[str, FreshnessThresholds]
     radiance_mapping: RadianceMapping
+    sky_glow: SkyGlow
     manager_taxonomy: list[ManagerClass]
+    manager_codes: dict[str, ManagerCode]
 
     def to_client_json(self) -> dict[str, Any]:
         """The exact JSON shape published as ``data/config.json``."""
-        return self.model_dump(mode="json")
+        return self.model_dump(mode="json", by_alias=True)
 
 
 def load_config(path: Path | None = None) -> AppConfig:

@@ -31,7 +31,14 @@ export interface AppConfigJson {
     unit: string;
     breakpoints: RadianceBreakpointJson[];
   };
+  sky_glow: {
+    /** At or above this, city glow is obvious enough to rank a place lower. */
+    noticeable_index: number;
+    breakpoints: { index: number; label: string }[];
+  };
   manager_taxonomy: ManagerClassJson[];
+  /** Coded PAD-US manager names -> readable name and taxonomy key. */
+  manager_codes: Record<string, { name: string; class: string }>;
 }
 
 export interface Bbox {

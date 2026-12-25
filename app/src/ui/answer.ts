@@ -5,27 +5,22 @@
 
 import type { HorizonSite } from "../astronomy/horizon";
 import type { NightReport, TerrainVisibility } from "../astronomy/planner";
+import { clock, zoneAbbreviation } from "../time/zone";
 
 export interface AnswerContext {
   report: NightReport;
   lat: number;
   lon: number;
   gcMinAltDeg: number;
-  radianceAtPoint: { value: number | null; year: number; label: string };
-  landManager: { label: string; agencyUrl: string | null } | null;
-  cloudPct: number | null;
-  cloudAttribution: string | null;
+  /** IANA zone of the spot; every clock time is shown in it. */
+  zone: string;
+  /** Modelled city glow; null outside the grid or when it is not published. */
+  glow: { label: string; year: number } | null;
   /** The measured horizon the report was computed against, if one covers this spot. */
   horizonSite: HorizonSite | null;
 }
 
-const timeFmt = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
-
-export function localTime(d: Date): string {
-  return timeFmt.format(d);
-}
-
-function fmtMinutes(mins: number): string {
+export function fmtMinutes(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
@@ -35,6 +30,7 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
   el.replaceChildren();
 
   const { report, gcMinAltDeg } = ctx;
+  const localTime = (d: Date): string => clock(d, ctx.zone);
 
   if (report.noAstronomicalDarkness || !report.darkness) {
     el.append(
@@ -54,14 +50,22 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
   headline.append(strong);
   el.append(headline);
 
-  const rows: [string, string][] = [
+  const span = (iv: { start: Date; end: Date }): string =>
+    `${localTime(iv.start)} – ${localTime(iv.end)} (${fmtMinutes(
+      Math.round((iv.end.getTime() - iv.start.getTime()) / 60000),
+    )})`;
+  const rows: [string, string, string?][] = [
     [
       "Astronomical dark",
-      `${localTime(report.darkness.start)} – ${localTime(report.darkness.end)} (${fmtMinutes(
-        Math.round((report.darkness.end.getTime() - report.darkness.start.getTime()) / 60000),
-      )})`,
+      `${span(report.darkness)}, ${zoneAbbreviation(report.darkness.start, ctx.zone)}`,
     ],
-    ["Moon illumination", `${Math.round(report.moonIllumFraction * 100)}% at moon-free peak`],
+    [
+      "Dark with no moon",
+      report.moonFreeWindows.map(span).join("; ") || "none: the moon is up through all of it",
+    ],
+    ["Cloud cover forecast", "Checking…", "clouds"],
+    ["Land", "Checking…", "land"],
+    ["Moon", `${Math.round(report.moonIllumFraction * 100)}% lit`],
     [
       "Moon events in dark",
       [
@@ -90,44 +94,41 @@ export function renderAnswer(el: HTMLElement, ctx: AnswerContext): void {
   }
 
   if (ctx.horizonSite && report.gc.risesDuringDarkness && report.gc.terrain) {
-    rows.push(["Terrain horizon", terrainText(report.gc.terrain, ctx.horizonSite)]);
+    rows.push(["Terrain horizon", terrainText(report.gc.terrain, ctx.horizonSite, ctx.zone)]);
   }
 
-  if (ctx.cloudPct !== null) {
-    rows.push(["Cloud cover forecast", `${ctx.cloudPct}% average over the moon-free window`]);
-  }
-
-  if (ctx.radianceAtPoint.value !== null) {
+  if (ctx.glow) {
     rows.push([
-      "Sky brightness",
-      `${ctx.radianceAtPoint.label} (VIIRS ${ctx.radianceAtPoint.year} composite — an annual average, not a live reading)`,
+      "City glow",
+      `${ctx.glow.label}. Estimated from ${ctx.glow.year} satellite measurements of lights within 200 km; terrain and haze are not included.`,
     ]);
-  }
-
-  if (ctx.landManager) {
-    rows.push(["Land manager", `${ctx.landManager.label} — see provenance for the disclaimer`]);
   }
 
   const dl = document.createElement("dl");
   dl.className = "answer-grid";
-  for (const [dtText, ddText] of rows) {
+  for (const [dtText, ddText, key] of rows) {
     const dt = document.createElement("dt");
     dt.textContent = dtText;
     const dd = document.createElement("dd");
     dd.textContent = ddText;
+    if (key) dd.dataset.row = key;
     dl.append(dt, dd);
   }
   el.append(dl);
-
-  if (report.moonFreeWindows.length > 1) {
-    const note = document.createElement("p");
-    note.className = "hint";
-    note.textContent = `Split into ${report.moonFreeWindows.length} windows by the moon rising/setting.`;
-    el.append(note);
-  }
 }
 
-export function terrainText(terrain: TerrainVisibility, site: HorizonSite): string {
+/** Fill a row whose value arrives after the answer is on screen. */
+export function setAnswerRow(el: HTMLElement, key: "clouds" | "land", text: string): void {
+  const dd = el.querySelector<HTMLElement>(`[data-row="${key}"]`);
+  if (dd) dd.textContent = text;
+}
+
+export function terrainText(
+  terrain: TerrainVisibility,
+  site: HorizonSite,
+  zone: string,
+): string {
+  const localTime = (d: Date): string => clock(d, zone);
   const source = `measured skyline for ${site.name} (${site.method}, ${site.measured_on}${
     site.measured_azimuths < 360
       ? `; ${site.measured_azimuths}° of azimuth measured, the rest assumed flat`

@@ -1,10 +1,13 @@
 # Dark-Sky Shot Planner
 
-**One question: is this spot dark, legal, and clear tonight?** — for Milky
-Way photography in the U.S. Mountain West.
+**Where should we shoot this weekend, and is that spot dark, legal, and
+clear?** — for Milky Way photography in the U.S. Mountain West.
 
-Darkness, legal access, and sky conditions for one place on one night,
-answered text-first:
+The home page is a **trip finder**: curated dark-sky places and your own saved
+spots, ranked over the next 7 or 30 nights by dark, moonless hours (Milky Way
+core hours in season), cloud forecast and city glow.
+
+Each place opens an answer for one night, text-first:
 
 - **X minutes of moon-free astronomical darkness** — the intersection of the
   sun-below-−18° window with the moon-down window. The number nobody else
@@ -12,7 +15,9 @@ answered text-first:
 - Galactic Center peak altitude and time, with an honest "out of season"
   answer in winter — and, at sites with a measured skyline, when it actually
   clears the terrain.
-- Land manager from USGS PAD-US — who manages it, never "you may camp here."
+- Land manager and listed public access from USGS PAD-US, looked up live for the
+  exact point — who manages it, never "you may camp here."
+- City glow estimated from the lights within 200 km (NASA VIIRS).
 - Cloud-cover forecast over the moon-free window (Open-Meteo, keyless).
 - **Sky events within 30 days** of the chosen night, for the chosen spot: moon
   phases, oppositions and elongations, Moon–planet pairings (with a
@@ -73,9 +78,10 @@ its deploy job fails until it is done. No secret is needed to deploy.
 | Cloud forecast | real — Open-Meteo, keyless | real |
 | Dark-sky places | real — `config/darksky-places.csv` | real |
 | Light pollution | **sample fixture**, labelled in the UI | real VIIRS VNP46A4 |
-| Land ownership (PAD-US) | **sample fixture**, labelled in the UI | still a fixture — the refresh has no PAD-US fetch step yet |
+| Land ownership map layer (PAD-US) | **sample fixture**, labelled in the UI | real PAD-US 4.1 |
+| Land manager for a point | real — live USGS lookup | real |
 
-A fixture layer shows a notice under the tagline and "SAMPLE FIXTURE" in the
+A fixture layer shows a notice above the map and "SAMPLE FIXTURE" in the
 provenance table; the app withholds sky-brightness and land-manager answers
 rather than derive them from sample tiles.
 

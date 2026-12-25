@@ -17,8 +17,7 @@ export function dataNoticeText(status: DataStatusJson | null | undefined): strin
   if (fixtures.length === 0) return null;
   return (
     `Sample data: the ${fixtures.join(" and ")} map layer${fixtures.length > 1 ? "s are" : " is"} ` +
-    "an offline fixture, not real coverage. Darkness, moon, and Galactic Center times are computed " +
-    "in your browser and are unaffected. See docs/credentials-setup.md to enable the real layers."
+    "a placeholder, not real coverage. The answers above the map do not use it."
   );
 }
 

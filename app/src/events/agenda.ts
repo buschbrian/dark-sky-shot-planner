@@ -40,6 +40,8 @@ import {
   type CuratedLoadResult,
 } from "./curated";
 
+import { clock } from "../time/zone";
+
 export type SkyEventCategory =
   | "moon"
   | "planet"
@@ -74,6 +76,12 @@ export interface SkyEventsResult {
 export interface Formatters {
   time(d: Date): string;
   date(d: Date): string;
+}
+
+/** Clock times and dates as read at the site. */
+export function formattersFor(zone: string): Formatters {
+  const day = new Intl.DateTimeFormat([], { timeZone: zone, month: "short", day: "numeric" });
+  return { time: (d) => clock(d, zone), date: (d) => day.format(d) };
 }
 
 const DEFAULT_FORMATTERS: Formatters = {

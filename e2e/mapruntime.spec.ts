@@ -17,6 +17,9 @@ test.describe("MapLibre runtime", () => {
     await page.route("https://api.open-meteo.com/**", (route) =>
       route.fulfill({ json: { hourly: { time: [], cloud_cover: [] } } }),
     );
+    await page.route("https://services.arcgis.com/**", (route) =>
+      route.fulfill({ json: { features: [] } }),
+    );
     await page.goto("./#lat=40.687&lon=-111.824&date=2026-08-22&layers=lp,land,places");
     await page.locator("#map").scrollIntoViewIfNeeded();
     await expect(page.locator("#map canvas")).toBeVisible({ timeout: 15_000 });
