@@ -20,7 +20,7 @@ will serve live conditions (ADR-0010). Live status: `README.md`.
 | Tiles, pipeline output, land-manager taxonomy | ADR-0003/0004/0005, `pipelines/shared/manifest.py` |
 | Terrain horizons, night-photo pipeline | ADR-0013, `config/horizon-profiles/`, `pipelines/photo/` |
 | Freshness / provenance labels | ADR-0006, `app/src/freshness.ts` |
-| Trip finder, land lookup, city glow, time zones | ADR-0014, `app/src/finder/`, `app/src/land/` |
+| Trip finder, land, city glow, time zones, verdict | ADR-0014/0015, `app/src/finder/`, `app/src/land/`, `app/src/night/` |
 | Sky events (computed or curated) | ADR-0008, `config/sky-events.json` |
 | Deploy / Pages / data-refresh | ADR-0007, `.github/workflows/`, `scripts/build-data.sh` |
 | iOS app (`ios/`) | `ios/AGENTS.md`, ADR-0009, `docs/ios/PLAN.md` |
@@ -52,8 +52,7 @@ work complete; label pre-existing failures as pre-existing.
 VJ146A4 or the prior year (ADR-0012; `BLACKMARBLE_TOKEN` Actions secret),
 rebuilds places/config, force-commits `data/out/`, opens an issue on failure,
 then retriggers `deploy-pages.yml`.
-It also builds the land layer from the USGS PAD-US service (no token).
-Until it runs, both map layers are fixtures (ADR-0007).
+It also builds the land layer from USGS PAD-US (no token). Fixtures: ADR-0007.
 
 ## Invariants (from tests/ and ADRs)
 

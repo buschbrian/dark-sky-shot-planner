@@ -118,6 +118,33 @@ test.describe("text-first flows", () => {
     await expect(answer).not.toContainText(/camp/i);
   });
 
+  test("gives a verdict with its reasons and draws the night", async ({ page }) => {
+    let cover = 5;
+    await page.clock.setFixedTime(new Date("2027-06-04T18:00:00Z"));
+    await page.route("https://api.open-meteo.com/**", (route) => {
+      const time = Array.from({ length: 96 }, (_, i) =>
+        new Date(Date.UTC(2027, 5, 4, i)).toISOString().slice(0, 16),
+      );
+      return route.fulfill({ json: { hourly: { time, cloud_cover: time.map(() => cover) } } });
+    });
+    const verdict = page.locator("#verdict");
+    await page.goto("/#lat=38.38&lon=-109.88&date=2027-06-04");
+    await expect(verdict.locator(".verdict-title")).toHaveText("Go");
+    await expect(verdict).toContainText(/Clear, dark and moonless .* Milky Way core up/);
+    await expect(page.locator("#timeline li")).toHaveCount(6); // hours, four rows, best
+    await expect(page.locator("#timeline")).toContainText(/Clouds: .* 5%/);
+
+    cover = 100;
+    await page.reload();
+    await expect(verdict.locator(".verdict-title")).toHaveText("No");
+    await expect(verdict).toContainText("Clouds are forecast over the dark hours.");
+
+    await page.goto("/#lat=38.38&lon=-109.88&date=2027-07-04");
+    await expect(verdict.locator(".verdict-title")).toHaveText("Maybe");
+    await expect(verdict).toContainText("There is no cloud forecast for this night.");
+    await expect(page.locator("#timeline em", { hasText: "no forecast" })).toBeVisible();
+  });
+
   test("opens on tonight at the spot, not the UTC date", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-12-26T01:30:00Z")); // 6:30 PM on the 25th in Utah
     await page.goto("/#lat=38.53&lon=-109.9");

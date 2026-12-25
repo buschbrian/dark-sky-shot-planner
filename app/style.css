@@ -122,6 +122,25 @@ button.secondary { background: transparent; color: var(--accent); border: 1px so
 
 .verdict .headline { margin-top: 0; }
 
+.verdict-box { border-left: 4px solid var(--muted); padding-left: 0.75rem; margin-block: 0.9rem 1rem; }
+.verdict-box[data-level="go"] { border-color: var(--accent); }
+.verdict-box[data-level="maybe"] { border-color: var(--warn); }
+.verdict-title { font-size: 1.75rem; font-weight: 700; line-height: 1.2; margin: 0; }
+.verdict-box[data-level="pending"] .verdict-title { font-size: 1rem; font-weight: 400; color: var(--muted); }
+.verdict-detail { margin: 0.25rem 0 0; }
+
+/* The night, sunset to sunrise. Each row is named, so nothing rests on color. */
+.timeline { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.35rem; }
+.timeline li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: 0.6rem; align-items: center; }
+.tl-label { font-size: 0.8rem; color: var(--muted); }
+.tl-track { position: relative; height: 0.9rem; background: var(--bg); border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+.tl-track > span { position: absolute; inset-block: 0; background: var(--muted); }
+.tl-track em { display: block; padding-left: 0.4rem; font-size: 0.7rem; line-height: 0.8rem; font-style: normal; color: var(--muted); white-space: nowrap; }
+.tl-axis .tl-track { background: none; border: 0; overflow: visible; height: 1.1rem; }
+.tl-axis .tl-track > span { background: none; transform: translateX(-50%); font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.timeline .best .tl-label { color: var(--fg); font-weight: 600; }
+.timeline .best .tl-track > span { background: var(--accent); }
+
 .answer-grid {
   display: grid;
   grid-template-columns: max-content 1fr;

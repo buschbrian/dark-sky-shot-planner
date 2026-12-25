@@ -9,6 +9,8 @@ core hours in season), cloud forecast and city glow.
 
 Each place opens an answer for one night, text-first:
 
+- **Go, maybe or no**, with what limits the night, and a sunset-to-sunrise
+  timeline of darkness, moon, Milky Way core and hourly cloud.
 - **X minutes of moon-free astronomical darkness** — the intersection of the
   sun-below-−18° window with the moon-down window. The number nobody else
   surfaces well.
