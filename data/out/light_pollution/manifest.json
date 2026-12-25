@@ -4,13 +4,13 @@
   "source_url": "https://ladsweb.modaps.eosdis.nasa.gov/",
   "license": "CC0 1.0",
   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "retrieval_utc": "2026-12-04T15:57:59.302519Z",
+  "retrieval_utc": "2026-12-25T16:01:55.884785Z",
   "publication_date": "2025-12-01",
-  "checksum": "efdaeda948417e6896bef37594ee8579fa19843803005d0380e4b547e85fd3bb",
+  "checksum": "87f11850a8e4135a1e48b5953856ddcc5c4566c3d24cb5283b85a475022f33aa",
   "artifacts": [
     {
       "path": "light-pollution.pmtiles",
-      "sha256": "5e051ffd685c01a62ab8930d56fc77aa454f29c93a04a342de68df5f585770fe",
+      "sha256": "f961ab3ad0d5925d6772964ba7ede37d85595877ab264d347dd5e8970342aaea",
       "bytes": 3167955
     },
     {
@@ -19,9 +19,9 @@
       "bytes": 485
     },
     {
-      "path": "radiance-grid-lowres.json",
-      "sha256": "cf2f67dc28c73819ad9055dc0cbfc873305fefe094e9523ca7423be25297647f",
-      "bytes": 27710
+      "path": "skyglow-grid.json",
+      "sha256": "a49f012eb1a3317e593b1db852b95b5a777852cdd15d7005e1025ecf6da86124",
+      "bytes": 225486
     }
   ],
   "counts": {

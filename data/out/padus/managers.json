@@ -1,0 +1,47 @@
+[
+  {
+    "key": "federal_blm",
+    "label": "Federal \u2013 BLM",
+    "color": "#f4c266"
+  },
+  {
+    "key": "federal_usfs",
+    "label": "Federal \u2013 USFS",
+    "color": "#7bbf85"
+  },
+  {
+    "key": "federal_nps",
+    "label": "Federal \u2013 NPS",
+    "color": "#c76b98"
+  },
+  {
+    "key": "federal_other",
+    "label": "Federal \u2013 other",
+    "color": "#a08fc4"
+  },
+  {
+    "key": "state",
+    "label": "State",
+    "color": "#6fb3c0"
+  },
+  {
+    "key": "local",
+    "label": "Local government",
+    "color": "#d3d36b"
+  },
+  {
+    "key": "tribal",
+    "label": "Tribal",
+    "color": "#c98a5e"
+  },
+  {
+    "key": "private",
+    "label": "Private / undetermined",
+    "color": "#8a8a8a"
+  },
+  {
+    "key": "unknown",
+    "label": "Unknown",
+    "color": "#555555"
+  }
+]

@@ -1,0 +1,27 @@
+{
+  "layer_id": "land_ownership",
+  "source_name": "USGS Protected Areas Database (PAD-US)",
+  "source_url": "https://www.usgs.gov/programs/gap-analysis-project/science/pad-us-data-download",
+  "license": "Public domain (U.S. Government work)",
+  "license_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "retrieval_utc": "2026-12-25T16:03:18.336321Z",
+  "publication_date": "2025-03-31",
+  "checksum": "0ccaaa934afd4904e13cec07e8eb21315bbba4b938182e374ae360a3a9e33fbe",
+  "artifacts": [
+    {
+      "path": "padus.pmtiles",
+      "sha256": "70d5eff5c25247bf33491e6114347d3ef5d6d2eeeee36fc43708c1f25fe61a7c",
+      "bytes": 6865375
+    },
+    {
+      "path": "managers.json",
+      "sha256": "eb643d59ce695f25d908c56002f5f0975d68c81f6a423b0eaedd67be247519e0",
+      "bytes": 786
+    }
+  ],
+  "counts": {
+    "tiles": 381,
+    "features": 9314,
+    "manager_classes": 9
+  }
+}
